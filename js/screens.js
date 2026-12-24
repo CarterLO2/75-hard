@@ -1,7 +1,9 @@
 // Draws each screen from the current state. Changes go through the `actions` object.
 
 import * as L from './logic.js';
-import { h, longDate, shortDate, monthName, timeLabel } from './dom.js';
+import * as F from './food.js';
+import { foodLine, foodSummary } from './food-screens.js';
+import { h, button, header, longDate, shortDate, monthName, timeLabel } from './dom.js';
 import { APP_VERSION } from './version.js';
 
 const LABELS = {
@@ -28,8 +30,6 @@ const STATUS = {
   none: { mark: '', text: 'Not part of an attempt' },
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const button = (label, onclick, kind = '', props = {}) => h('button', { type: 'button', class: `button ${kind}`, onclick, ...props }, label);
-const header = (title, ...rest) => h('header', {}, h('div', { class: 'inner' }, h('h1', { tabindex: '-1' }, title), rest));
 
 // ---------- Before the app ----------
 
@@ -92,7 +92,7 @@ export function todayScreen({ state, today, now, actions }) {
       h('p', {}, longDate(today) + (lateNight ? `, until ${timeLabel(state.settings.cutoffMinutes)}` : '')),
       progress(number, left === 0),
       h('p', { class: 'left', role: 'status' }, summary)),
-    h('main', {}, backupBanner(state, now, actions),
+    h('main', {}, backupBanner(state, now, actions), foodLine(state, today, actions),
       h('div', { class: 'tasks' }, L.TASKS.map((task) => (task === 'water' ? waterRow(day, actions) : taskRow(day, task, actions))))),
   ];
 }
@@ -191,7 +191,7 @@ export function historyScreen({ state, today, month, actions }) {
           Array.from({ length }, (_, i) => {
             const date = L.addDays(first, i);
             const status = L.dayStatus(state, date, today);
-            return h('button', { type: 'button', class: `day ${status} ${date === today ? 'current' : ''}`, id: `day-${date}`, disabled: status === 'none' || status === 'future',
+            return h('button', { type: 'button', class: `day ${status} ${date === today ? 'current' : ''}`, id: `day-${date}`, disabled: status === 'future' || (status === 'none' && !F.entriesFor(state, date).length),
               'aria-label': `${longDate(date)}, ${STATUS[status].text}`, onclick: () => actions.showDay(date) },
             String(i + 1), h('small', { 'aria-hidden': 'true' }, STATUS[status].mark));
           })),
@@ -210,6 +210,8 @@ export function dayDetails(state, date, today) {
   const day = state.days[date];
   const attempt = L.attemptFor(state, date);
   const status = L.dayStatus(state, date, today);
+  const food = [h('h3', {}, 'Food'), foodSummary(state, date)];
+  if (!attempt) return { title: longDate(date), body: food };
   const items = [...L.TASKS, 'outdoor'];
   return {
     title: `Day ${L.dayNumber(attempt, date)}`,
@@ -222,11 +224,15 @@ export function dayDetails(state, date, today) {
         const note = [t === 'water' && `${L.waterTotal(day)} of ${day.waterGoal} oz`, outdoors && 'outdoors', day.late.includes(t) && 'logged late'].filter(Boolean).join(', ');
         return h('li', { class: done ? 'done' : '' }, h('span', { 'aria-label': done ? 'Done' : 'Not done', role: 'img' }, done ? '✓' : '–'), h('span', {}, LABELS[t], note && h('small', {}, note)));
       })),
+      food,
     ],
   };
 }
 
 // ---------- Settings ----------
+
+const targetText = ({ calories, protein }) =>
+  [calories !== null && `${calories.toLocaleString()} cal`, protein !== null && `${protein.toLocaleString()} g protein`].filter(Boolean).join(', ') || 'Not set';
 
 export function settingsScreen({ state, today, now, offlineReady, persisted, actions }) {
   const { waterGoal, cutoffMinutes, lastBackupAt } = state.settings;
@@ -246,6 +252,8 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
             select.value = String(cutoffMinutes);
             return select;
           })())),
+      h('section', {}, h('h2', {}, 'Food'),
+        row('Daily targets', targetText(F.targetsFor(state, today)), button('Change', actions.changeTargets, '', { id: 'change-targets', 'aria-label': 'Change daily targets' }))),
       h('section', {}, h('h2', {}, 'Backup'),
         h('p', { class: L.backupDue(state, now) ? 'error' : '' }, lastBackupAt ? `Last backup: ${new Date(lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}` : 'No backup yet'),
         h('div', { class: 'stack' }, button('Export data', actions.exportData, 'primary', { id: 'export' }), button('Import data', actions.importData, '', { id: 'import' })),
@@ -258,5 +266,5 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
 }
 
 export const nav = (tab, actions) => h('nav', { 'aria-label': 'Main' },
-  [['today', 'Today'], ['history', 'History'], ['settings', 'Settings']].map(([id, label]) =>
+  [['today', 'Today'], ['food', 'Food'], ['history', 'History'], ['settings', 'Settings']].map(([id, label]) =>
     h('button', { type: 'button', id: `tab-${id}`, 'aria-current': tab === id ? 'page' : null, onclick: () => actions.showTab(id) }, label)));

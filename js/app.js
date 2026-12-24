@@ -5,6 +5,8 @@ import { openDb, loadState, saveState } from './db.js';
 import { createBackup, parseBackup } from './backup.js';
 import { h, ask, toast, longDate, shortDate, timeLabel } from './dom.js';
 import * as screens from './screens.js';
+import * as F from './food.js';
+import { foodScreen, foodForm, targetsForm } from './food-screens.js';
 
 const root = document.getElementById('app');
 
@@ -20,6 +22,9 @@ let tab = 'today';
 let month = null; // the month History shows, or null for the current one
 let editingLastDay = false;
 let shownDay = null;
+let foodDate = null; // the day the Food tab shows, or null for today
+let showAllFoods = false;
+let macrosOpen = false;
 let offlineReady = false;
 let persisted = false;
 
@@ -37,13 +42,13 @@ function show(nodes) {
 
 function render() {
   const today = todayKey();
-  if (today !== shownDay) { editingLastDay = false; month = null; }
+  if (today !== shownDay) { editingLastDay = false; month = null; foodDate = null; }
   shownDay = today;
-  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions };
+  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, showAll: showAllFoods, macrosOpen };
   const attempt = L.currentAttempt(state);
   if (!attempt) return show(screens.welcomeScreen(view));
   if (attempt.status !== 'completed') editingLastDay = false;
-  const screen = tab === 'history' ? screens.historyScreen
+  const screen = tab === 'food' ? foodScreen : tab === 'history' ? screens.historyScreen
     : tab === 'settings' ? screens.settingsScreen
       : editingLastDay ? screens.lastDayScreen : screens.todayScreen;
   show([...screen(view), screens.nav(tab, actions)]);
@@ -67,7 +72,7 @@ function change(update) {
       return false;
     }
     try {
-      if (next !== state) await saveState(db, next);
+      if (next !== state) await saveState(db, next, state);
     } catch {
       toast('That couldn’t be saved. Close the app completely, then try again.');
       return false;
@@ -83,7 +88,7 @@ function change(update) {
 async function refresh() {
   const next = L.advance(state, todayKey());
   if (next !== state) {
-    try { await saveState(db, next); } catch { return; }
+    try { await saveState(db, next, state); } catch { return; }
     state = next;
   }
   render();
@@ -119,9 +124,59 @@ async function askOunces(title, label, value = '') {
 }
 
 const actions = {
-  showTab(id) { tab = id; month = null; editingLastDay = false; render(); goTop(); },
+  showTab(id) { tab = id; month = null; foodDate = null; showAllFoods = false; editingLastDay = false; render(); goTop(); },
   showMonth(value) { month = value; render(); },
-  showDay(date) { ask({ ...screens.dayDetails(state, date, todayKey()), actions: [{ label: 'Close', kind: 'primary' }] }); },
+  async showDay(date) {
+    const choice = await ask({ ...screens.dayDetails(state, date, todayKey()), actions: [{ label: 'Close', kind: 'primary' }, { label: 'Edit food', value: 'food' }] });
+    if (choice === 'food') { tab = 'food'; actions.showFoodDay(date); goTop(); }
+  },
+
+  showFoodDay(date) { foodDate = date === todayKey() ? null : date; render(); },
+  toggleAllFoods() { showAllFoods = !showAllFoods; render(); },
+  keepMacrosOpen(open) { macrosOpen = open; },
+  quickAdd(date, id) {
+    const name = state.foods.find((f) => f.id === id)?.name;
+    change((s, today) => F.addSavedFood(s, date, id, { today, now: now() })).then((ok) => ok && toast(`Added ${name}.`));
+  },
+  async addFood(date, foodId = null) {
+    const item = state.foods.find((f) => f.id === foodId);
+    const form = foodForm({ state, item });
+    const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, actions: [
+      { label: 'Add', kind: 'primary', value: () => {
+        const { input, save } = form.read();
+        F.addEntry(state, date, input, { today: todayKey(), now: now(), save }); // check it while the form is still open
+        return { input, save };
+      } }, cancel, ...(item ? [{ label: 'Remove from My foods', kind: 'danger', value: 'remove' }] : [])] });
+    if (result === 'remove') {
+      if (await change((s) => F.deleteFood(s, foodId))) toast(`Removed ${item.name}. Days you ate it are unchanged.`);
+    } else if (result) {
+      change((s, today) => F.addEntry(s, date, result.input, { today, now: now(), save: result.save }));
+    }
+  },
+  async editEntry(id) {
+    const entry = state.entries.find((e) => e.id === id);
+    const form = foodForm({ state, item: entry, editing: true });
+    const result = await ask({ title: 'Edit food', body: form.body, actions: [
+      { label: 'Save', kind: 'primary', value: () => {
+        const { input, save } = form.read();
+        F.updateEntry(state, id, input, { now: now(), save });
+        return { input, save };
+      } }, cancel, { label: 'Delete', kind: 'danger', value: 'delete' }] });
+    if (result === 'delete') {
+      if (await change((s) => F.deleteEntry(s, id))) {
+        toast(`Deleted ${entry.name}.`, { label: 'Undo', run: () => change((s) => F.restoreEntry(s, entry)) });
+      }
+    } else if (result) change((s) => F.updateEntry(s, id, result.input, { now: now(), save: result.save }));
+  },
+  async changeTargets() {
+    const form = targetsForm(F.targetsFor(state, todayKey()));
+    const targets = await ask({ title: 'Daily targets', body: form.body, actions: [{ label: 'Save', kind: 'primary', value: () => {
+      const values = form.read();
+      F.setTargets(state, values, todayKey());
+      return values;
+    } }, cancel] });
+    if (targets) change((s, today) => F.setTargets(s, targets, today));
+  },
 
   start: (date) => change((s, today) => L.startChallenge({ ...s, settings: { ...s.settings, createdAt: now().toISOString() } }, date, today)),
   async startAgain() {
@@ -204,7 +259,7 @@ async function restore(file) {
   const describe = (s) => {
     const n = s.attempts.length;
     const days = Object.keys(s.days).length;
-    return `${n} attempt${n === 1 ? '' : 's'}, ${days} day${days === 1 ? '' : 's'}`;
+    return `${n} attempt${n === 1 ? '' : 's'}, ${days} day${days === 1 ? '' : 's'}, ${s.entries.length} food entr${s.entries.length === 1 ? 'y' : 'ies'}`;
   };
   if (state.attempts.length) {
     const sure = await ask({

@@ -13,6 +13,9 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+export const button = (label, onclick, kind = '', props = {}) => h('button', { type: 'button', class: `button ${kind}`, onclick, ...props }, label);
+export const header = (title, ...rest) => h('header', {}, h('div', { class: 'inner' }, h('h1', { tabindex: '-1' }, title), rest));
+
 // Opens a dialog. Each action is { label, kind, value }, where value may be a function
 // that reads the form and may throw a message to show. Resolves to null if dismissed.
 export function ask({ title, body = [], actions }) {
@@ -31,18 +34,21 @@ export function ask({ title, body = [], actions }) {
       },
     }, label));
     const dialog = h('dialog', { 'aria-labelledby': 'dialog-title', oncancel: (event) => { event.preventDefault(); finish(null); } },
-      h('form', { method: 'dialog' }, h('h2', { id: 'dialog-title' }, title), body, error, h('div', { class: 'actions' }, buttons)));
+      h('form', { method: 'dialog' }, h('h2', { id: 'dialog-title', tabindex: '-1' }, title), body, error, h('div', { class: 'actions' }, buttons)));
     document.body.append(dialog);
     dialog.showModal();
+    // With nothing to type, start at the top instead of jumping to the first button.
+    if (!dialog.querySelector('input')) { dialog.querySelector('h2').focus(); dialog.scrollTop = 0; }
   });
 }
 
 let toastTimer;
-export function toast(message) {
+export function toast(message, action) {
   document.getElementById('toast')?.remove();
-  document.getElementById('notices').append(h('div', { id: 'toast', class: 'toast' }, message));
+  document.getElementById('notices').append(h('div', { id: 'toast', class: 'toast' }, message,
+    action && h('button', { type: 'button', onclick: () => { document.getElementById('toast')?.remove(); action.run(); } }, action.label)));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => document.getElementById('toast')?.remove(), 4000);
+  toastTimer = setTimeout(() => document.getElementById('toast')?.remove(), action ? 8000 : 4000);
 }
 
 const asDate = (key) => {

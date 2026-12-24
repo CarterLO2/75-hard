@@ -13,6 +13,7 @@ const FILES = [
   './js/backup.js',
   './js/db.js',
   './js/dom.js',
+  './js/food-screens.js',
   './js/food.js',
   './js/logic.js',
   './js/screens.js',
