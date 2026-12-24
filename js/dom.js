@@ -1,0 +1,57 @@
+// Small helpers for building the page. Text is always set as text, never as HTML.
+
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') el.className = value;
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'value') el.value = value;
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+// Opens a dialog. Each action is { label, kind, value }, where value may be a function
+// that reads the form and may throw a message to show. Resolves to null if dismissed.
+export function ask({ title, body = [], actions }) {
+  return new Promise((resolve) => {
+    // Finishes at once: browsers can deliver the dialog's own 'close' event late.
+    const finish = (result) => { dialog.close(); dialog.remove(); resolve(result); };
+    const error = h('p', { class: 'error', role: 'alert' });
+    const buttons = actions.map(({ label, kind = '', value = null }, i) => h('button', {
+      type: i === 0 ? 'submit' : 'button',
+      class: `button ${kind}`,
+      onclick: (event) => {
+        event.preventDefault();
+        try {
+          finish(typeof value === 'function' ? value() : value);
+        } catch (err) { error.textContent = err.message; }
+      },
+    }, label));
+    const dialog = h('dialog', { 'aria-labelledby': 'dialog-title', oncancel: (event) => { event.preventDefault(); finish(null); } },
+      h('form', { method: 'dialog' }, h('h2', { id: 'dialog-title' }, title), body, error, h('div', { class: 'actions' }, buttons)));
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+let toastTimer;
+export function toast(message) {
+  document.getElementById('toast')?.remove();
+  document.getElementById('notices').append(h('div', { id: 'toast', class: 'toast' }, message));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => document.getElementById('toast')?.remove(), 4000);
+}
+
+const asDate = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
+};
+const format = (options) => (key) => asDate(key).toLocaleDateString(undefined, options);
+export const longDate = format({ weekday: 'long', month: 'long', day: 'numeric' });
+export const shortDate = format({ month: 'short', day: 'numeric', year: 'numeric' });
+export const monthName = format({ month: 'long', year: 'numeric' });
+export const timeLabel = (minutes) =>
+  new Date(2027, 0, 4, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
