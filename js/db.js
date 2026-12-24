@@ -15,9 +15,13 @@ export const MIGRATIONS = {
     db.createObjectStore('attempts', { keyPath: 'id' });
     db.createObjectStore('days', { keyPath: 'date' });
   },
+  2: (db) => {
+    db.createObjectStore('foods', { keyPath: 'id' });
+    db.createObjectStore('entries', { keyPath: 'id' });
+  },
 };
 
-const STORES = ['settings', 'attempts', 'days'];
+const STORES = ['settings', 'attempts', 'days', 'foods', 'entries'];
 
 export function openDb(name = DB_NAME, version = SCHEMA_VERSION, migrations = MIGRATIONS) {
   return new Promise((resolve, reject) => {
@@ -40,26 +44,35 @@ export function loadState(db) {
     const settings = tx.objectStore('settings').get('main');
     const attempts = tx.objectStore('attempts').getAll(); // in id order
     const days = tx.objectStore('days').getAll();
+    const foods = tx.objectStore('foods').getAll();
+    const entries = tx.objectStore('entries').getAll();
     tx.oncomplete = () => resolve({
       settings: { ...DEFAULT_SETTINGS, ...settings.result },
       attempts: attempts.result,
       days: Object.fromEntries(days.result.map((d) => [d.date, d])),
+      foods: foods.result,
+      entries: entries.result,
     });
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 
-// Replaces everything in a single transaction: it all saves, or nothing changes.
-export function saveState(db, state) {
+// Saves in a single transaction: it all saves, or nothing changes. Pass the state
+// that is already stored as `previous` to rewrite only the parts that changed.
+export function saveState(db, state, previous = null) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORES, 'readwrite', { durability: 'strict' });
+    const changed = STORES.filter((name) => state[name] !== previous?.[name]);
+    if (!changed.length) return resolve();
+    const tx = db.transaction(changed, 'readwrite', { durability: 'strict' });
     tx.oncomplete = () => resolve();
     tx.onerror = tx.onabort = () => reject(tx.error);
     try {
-      for (const name of STORES) tx.objectStore(name).clear();
-      tx.objectStore('settings').put(state.settings, 'main');
-      for (const attempt of state.attempts) tx.objectStore('attempts').put(attempt);
-      for (const day of Object.values(state.days)) tx.objectStore('days').put(day);
+      for (const name of changed) {
+        const store = tx.objectStore(name);
+        store.clear();
+        if (name === 'settings') store.put(state.settings, 'main');
+        else for (const record of Object.values(state[name])) store.put(record);
+      }
     } catch (err) {
       tx.abort();
       reject(err);

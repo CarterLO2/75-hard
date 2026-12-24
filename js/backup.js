@@ -1,13 +1,17 @@
 // Turning data into a backup file and back. Pure: no storage or screens.
 
 import { TASKS, CHALLENGE_DAYS, daysBetween, isDateKey, isValidCutoff, isValidWaterGoal, MAX_WATER_OZ } from './logic.js';
+import { NUTRIENTS, isValidAmount, isValidName, isValidServings } from './food.js';
 
 export const BACKUP_APP = '75-hard';
 
 // Must match the database version in db.js. When the data shape changes, raise both
 // and add an entry here that upgrades older backup data: { 2: (data) => newData }.
-export const SCHEMA_VERSION = 1;
-const upgrades = {};
+export const SCHEMA_VERSION = 2;
+const upgrades = {
+  // Phase 2 added food and daily targets.
+  2: (data) => ({ ...data, settings: { ...data.settings, targets: [] }, foods: [], entries: [] }),
+};
 
 export function createBackup(state, now) {
   const exportedAt = now.toISOString();
@@ -16,7 +20,7 @@ export function createBackup(state, now) {
     app: BACKUP_APP,
     schemaVersion: SCHEMA_VERSION,
     exportedAt,
-    data: { settings, attempts: state.attempts, days: Object.values(state.days) },
+    data: { settings, attempts: state.attempts, days: Object.values(state.days), foods: state.foods, entries: state.entries },
   };
   return JSON.stringify(backup, null, 2);
 }
@@ -41,8 +45,8 @@ export function parseBackup(text) {
 }
 
 // Rebuilds the state from known fields only, checking every one.
-function readState({ settings, attempts, days }) {
-  if (!isObject(settings) || !Array.isArray(attempts) || !Array.isArray(days)) damaged();
+function readState({ settings, attempts, days, foods, entries }) {
+  if (!isObject(settings) || ![attempts, days, foods, entries].every(Array.isArray)) damaged();
   const { waterGoal, cutoffMinutes, createdAt, lastBackupAt } = settings;
   if (!isValidWaterGoal(waterGoal) || !isValidCutoff(cutoffMinutes)) damaged();
   if (![createdAt, lastBackupAt].every((t) => t === null || isTimestamp(t))) damaged();
@@ -70,7 +74,38 @@ function readState({ settings, attempts, days }) {
     return { id: a.id, startDate: a.startDate, endDate: a.endDate, status: a.status };
   });
 
-  return { settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt }, attempts: cleanAttempts, days: cleanDays };
+  return {
+    settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets) },
+    attempts: cleanAttempts,
+    days: cleanDays,
+    foods: readFoods(foods, (f) => isTimestamp(f.lastUsedAt), ({ lastUsedAt }) => ({ lastUsedAt })),
+    entries: readFoods(entries, (e) => isDateKey(e.date), ({ date }) => ({ date })),
+  };
+}
+
+function readTargets(targets) {
+  if (!Array.isArray(targets)) damaged();
+  return targets.map((t, i) => {
+    if (!isObject(t) || !isDateKey(t.from) || (i > 0 && t.from <= targets[i - 1].from)) damaged();
+    for (const n of ['calories', 'protein']) if (t[n] !== null && !isValidAmount(t[n], n)) damaged();
+    return { from: t.from, calories: t.calories, protein: t.protein };
+  });
+}
+
+// Saved foods and entries share the same fields, plus one of their own.
+function readFoods(list, checkOwn, ownFields) {
+  const ids = new Set();
+  return list.map((item) => {
+    if (!isObject(item) || !Number.isInteger(item.id) || ids.has(item.id) || !checkOwn(item)) damaged();
+    ids.add(item.id);
+    if (!isValidName(item.name) || !isValidServings(item.servings) || item.calories === null) damaged();
+    const clean = { id: item.id, name: item.name, servings: item.servings, ...ownFields(item) };
+    for (const n of NUTRIENTS) {
+      if (item[n] !== null && !isValidAmount(item[n], n)) damaged();
+      clean[n] = item[n];
+    }
+    return clean;
+  });
 }
 
 function readDay(day) {

@@ -1,6 +1,7 @@
 // Needs a real browser. Uses its own throwaway databases, never the app's.
 import * as L from '../js/logic.js';
-import { openDb, loadState, saveState, MIGRATIONS } from '../js/db.js';
+import * as F from '../js/food.js';
+import { openDb, loadState, saveState } from '../js/db.js';
 import { createBackup, parseBackup } from '../js/backup.js';
 import { test, equal } from './harness.js';
 
@@ -42,13 +43,37 @@ test('database: a failed save leaves the old data untouched', () => withDb(async
   db.close();
 }));
 
-test('database: a later version upgrade preserves existing data', () => withDb(async (name) => {
-  let db = await openDb(name, 1, MIGRATIONS);
-  await saveState(db, sample());
+test('database: upgrading a Phase 1 phone keeps all its data', () => withDb(async (name) => {
+  let db = await openDb(name, 1);
+  equal([...db.objectStoreNames], ['attempts', 'days', 'settings']);
+  const { foods, entries, ...old } = sample();
+  const { targets, ...oldSettings } = old.settings; // Phase 1 had no targets
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['settings', 'attempts', 'days'], 'readwrite');
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.objectStore('settings').put(oldSettings, 'main');
+    for (const a of old.attempts) tx.objectStore('attempts').put(a);
+    for (const d of Object.values(old.days)) tx.objectStore('days').put(d);
+  });
   db.close();
-  db = await openDb(name, 2, { ...MIGRATIONS, 2: (d) => d.createObjectStore('foods', { keyPath: 'id' }) });
-  equal([...db.objectStoreNames], ['attempts', 'days', 'foods', 'settings']);
+  db = await openDb(name);
+  equal([...db.objectStoreNames], ['attempts', 'days', 'entries', 'foods', 'settings']);
   equal(await loadState(db), sample());
+  db.close();
+}));
+
+test('database: saving only what changed still stores everything', () => withDb(async (name) => {
+  const db = await openDb(name);
+  const first = sample();
+  await saveState(db, first);
+  const food = { name: 'Eggs', calories: 70, protein: 6, carbs: null, fat: 5, servings: 2 };
+  const second = F.addEntry(first, '2027-01-06', food, { today: '2027-01-06', now: new Date(2027, 0, 6), save: true });
+  await saveState(db, second, first);
+  equal(await loadState(db), second);
+  const third = F.deleteEntry(second, 1);
+  await saveState(db, third, second);
+  equal(await loadState(db), third);
   db.close();
 }));
 

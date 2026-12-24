@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cutoffMinutes: 180, // minutes after midnight: 3:00 AM
   createdAt: null,
   lastBackupAt: null,
+  targets: [], // [{ from: date, calories, protein }], oldest first
 });
 
 export const TASKS = ['workout1', 'workout2', 'diet', 'water', 'reading', 'photo'];
@@ -94,7 +95,13 @@ export function tasksLeft(day) {
 
 // ---------- State ----------
 
-export const emptyState = () => ({ settings: { ...DEFAULT_SETTINGS }, attempts: [], days: {} });
+export const emptyState = () => ({
+  settings: { ...DEFAULT_SETTINGS },
+  attempts: [],
+  days: {},
+  foods: [], // saved foods, for re-adding
+  entries: [], // what was eaten, each with its own copy of the numbers
+});
 
 export const lastDayOf = (attempt) => attempt.endDate ?? addDays(attempt.startDate, CHALLENGE_DAYS - 1);
 export const currentAttempt = (state) => state.attempts.at(-1) ?? null;
