@@ -1,0 +1,4 @@
+.DS_Store
+.claude/
+# Exported backups are personal data: never commit them
+75-hard-backup-*.json
