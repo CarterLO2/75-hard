@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>75 Hard tests</title>
+<pre id="out">Running…</pre>
+<script type="module">
+  import './logic.test.js';
+  import './db.test.js';
+  import { run } from './harness.js';
+  const lines = [];
+  const failed = await run((line) => lines.push(line));
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = failed ? 'FAILED' : 'Passed';
+</script>
+</html>
