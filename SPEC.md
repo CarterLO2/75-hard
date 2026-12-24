@@ -62,14 +62,34 @@ a force-quit, and an export can be imported into a fresh install.
 
 ## Phase 2: Calories and macros, manual entry
 
-- Calories and protein are always visible. Carbs and fat are optional and collapsed.
-- Each person sets their own daily calorie and protein targets.
-- Add, edit and delete food entries. Show the running total against the target.
-- Save foods for one-tap re-adding, and show recent foods first.
+- A Food tab: calories and protein are always visible. Carbs and fat are optional,
+  and their daily totals are collapsed. Today shows a one-line total that opens it.
+- Each person sets their own daily calorie and protein targets. New targets apply
+  from that day on. Past days keep the targets they had.
+- Add, edit and delete food entries in one simple list. Show the running total
+  against the target. Only a name and calories are required.
+- Enter numbers for one serving, plus how many servings (default 1).
+- Save foods for one-tap re-adding, and show recent foods first. Typing a saved
+  food's name offers to fill in its numbers.
+- Missing nutrition values show as blank, never as 0.
+- Food on past days can be added or changed. It never changes whether a day passed.
 - Daily totals appear in History.
 - Hitting a calorie target does not automatically check off "Followed diet".
+- Calories burned are not tracked or added to the target.
 
-## Phase 3: Food search
+## Phase 3: Workouts
+
+- A Workouts tab with a simple log: type, minutes, indoors or outdoors, notes.
+- Sets, reps and weight for each exercise, showing what was lifted last time.
+- Saved routines that can be reused.
+- A 45-minute timer that stays correct after the phone locks. It cannot alert while locked.
+- Details to be planned before building.
+
+## Phase 4: Progress photos
+
+- Store progress photos in the app (resized, kept on the phone, included in export).
+
+## Phase 5: Food search
 
 - Start with Open Food Facts, which needs no API key.
 - Search only when the user submits, not on every keystroke.
@@ -80,9 +100,8 @@ a force-quit, and an export can be imported into a fresh install.
   in a public static site is visible to everyone, so never commit one. If added,
   each user pastes their own key in Settings and it stays on their phone.
 
-## Phase 4: Extras, only if wanted after real use
+## Later, only if wanted after real use
 
-- Store progress photos in the app (resized, kept on the phone, included in export)
 - Barcode scanning
 - Weekly summary and charts
 
