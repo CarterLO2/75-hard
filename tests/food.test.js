@@ -122,3 +122,21 @@ test('backups with damaged food are refused', () => {
   throws(broken((d) => { d.foods[0].name = ''; }), /damaged/);
   throws(broken((d) => { d.settings.targets[0].from = 'x'; }), /damaged/);
 });
+test('servings: what one serving is gets kept, and is optional', () => {
+  let s = add(start(), food('Rice', 205, 4, { serving: ' 1 cup,  158 g ', servings: 1.5 }));
+  equal([s.entries[0].serving, s.foods[0].serving], ['1 cup, 158 g', '1 cup, 158 g']);
+  s = F.addSavedFood(s, DAY, s.foods[0].id, at(9));
+  equal(s.entries[1].serving, '1 cup, 158 g');
+  equal(add(start(), food('Toast', 80)).entries[0].serving, null);
+  equal(parseBackup(createBackup(s, new Date(2027, 0, 5))).state.entries, s.entries);
+});
+test('a Phase 2 backup still imports', () => {
+  const s = add(start(), food('Yogurt', 100, 17));
+  const file = JSON.parse(createBackup(s, new Date(2027, 0, 5)));
+  file.schemaVersion = 2;
+  for (const item of [...file.data.foods, ...file.data.entries]) delete item.serving;
+  const { state } = parseBackup(JSON.stringify(file));
+  equal([state.foods, state.entries], [s.foods, s.entries]);
+  file.data.entries = 'x';
+  throws(() => parseBackup(JSON.stringify(file)), /damaged/);
+});

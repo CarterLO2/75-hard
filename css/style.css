@@ -156,7 +156,11 @@ summary::after { content: '+'; margin-left: 8px; font-size: 20px; }
 [open] > summary::after { content: '−'; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .matches { display: grid; gap: 6px; }
-.matches:empty, .total:empty { display: none; }
+.matches:empty, .amount:empty, .total:empty { display: none; }
+.find { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.amount { display: grid; gap: 10px; }
+.amount select { width: 100%; font-weight: 400; }
+[hidden] { display: none !important; }
 .match { min-height: 48px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--soft); text-align: left; font-weight: 600; }
 .servings { display: grid; grid-template-columns: 1fr 48px 72px 48px; align-items: center; gap: 8px; font-weight: 600; }
 .servings input { text-align: center; }

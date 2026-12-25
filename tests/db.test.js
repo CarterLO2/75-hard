@@ -63,6 +63,19 @@ test('database: upgrading a Phase 1 phone keeps all its data', () => withDb(asyn
   db.close();
 }));
 
+test('database: upgrading a Phase 2 phone keeps all its food', () => withDb(async (name) => {
+  let db = await openDb(name, 2);
+  const food = { name: 'Eggs', calories: 70, protein: 6, carbs: null, fat: 5, servings: 2 };
+  let s = sample();
+  for (const n of ['Eggs', 'Toast']) s = F.addEntry(s, '2027-01-06', { ...food, name: n }, { today: '2027-01-06', now: new Date(2027, 0, 6), save: true });
+  const old = (list) => list.map(({ serving, ...item }) => item); // Phase 2 had no serving
+  await saveState(db, { ...s, foods: old(s.foods), entries: old(s.entries) });
+  db.close();
+  db = await openDb(name);
+  equal(await loadState(db), s);
+  db.close();
+}));
+
 test('database: saving only what changed still stores everything', () => withDb(async (name) => {
   const db = await openDb(name);
   const first = sample();

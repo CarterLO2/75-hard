@@ -19,6 +19,15 @@ export const MIGRATIONS = {
     db.createObjectStore('foods', { keyPath: 'id' });
     db.createObjectStore('entries', { keyPath: 'id' });
   },
+  3: (db, tx) => {
+    for (const name of ['foods', 'entries']) {
+      tx.objectStore(name).openCursor().onsuccess = ({ target: { result: cursor } }) => {
+        if (!cursor) return;
+        cursor.update({ ...cursor.value, serving: null });
+        cursor.continue();
+      };
+    }
+  },
 };
 
 const STORES = ['settings', 'attempts', 'days', 'foods', 'entries'];

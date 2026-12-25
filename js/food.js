@@ -8,6 +8,7 @@ import { isDateKey } from './logic.js';
 export const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat'];
 export const LIMITS = { calories: 20000, protein: 2000, carbs: 2000, fat: 2000, servings: 100 };
 export const MAX_NAME = 80;
+export const MAX_SERVING = 60;
 
 const tidyName = (name) => String(name).trim().replace(/\s+/g, ' ');
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -16,6 +17,9 @@ const nextId = (list) => list.reduce((max, item) => Math.max(max, item.id), 0) +
 export const isValidAmount = (value, field) => Number.isFinite(value) && value >= 0 && value <= LIMITS[field];
 export const isValidServings = (value) => Number.isFinite(value) && value > 0 && value <= LIMITS.servings;
 export const isValidName = (name) => typeof name === 'string' && name === tidyName(name) && name.length >= 1 && name.length <= MAX_NAME;
+
+// What one serving is, such as '1 cup, 158 g'. null means it was not given.
+export const isValidServing = (text) => text === null || (typeof text === 'string' && text === tidyName(text) && text.length >= 1 && text.length <= MAX_SERVING);
 
 // Reads what someone typed. Blank gives null. A decimal comma works too, but
 // '1,200' is refused rather than guessed at.
@@ -37,7 +41,8 @@ function checkFood(input) {
     food[n] = input[n];
   }
   if (!isValidServings(input.servings)) throw new Error(`Servings must be more than 0 and at most ${LIMITS.servings}.`);
-  return { ...food, servings: input.servings };
+  const serving = tidyName(input.serving ?? '').slice(0, MAX_SERVING).trim() || null;
+  return { ...food, serving, servings: input.servings };
 }
 
 // ---------- Entries ----------

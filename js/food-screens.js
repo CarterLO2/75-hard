@@ -2,12 +2,14 @@
 
 import * as L from './logic.js';
 import * as F from './food.js';
+import * as S from './food-search.js';
 import { h, header, button, longDate } from './dom.js';
 
 const FIELDS = { calories: 'Calories', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)' };
 const show = (value) => (value === null ? '–' : value.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 const whole = (value) => (value === null ? '–' : Math.round(value).toLocaleString());
-const servingsLabel = (n) => `${show(n)} serving${n === 1 ? '' : 's'}`;
+// '1 cup, 158 g', '1.5 × 1 cup, 158 g', '1.5 servings', or nothing for one plain serving.
+const amountLabel = ({ serving, servings }) => (serving ? (servings === 1 ? serving : `${show(servings)} × ${serving}`) : servings === 1 ? '' : `${show(servings)} servings`);
 
 const numbers = (item) => {
   const parts = [`${whole(F.amountOf(item, 'calories'))} cal`];
@@ -18,7 +20,9 @@ const numbers = (item) => {
 };
 
 function meter(label, unit, total, target) {
-  const left = target === null || total === null ? null : Math.round((target - total) * (unit === 'cal' ? 1 : 10)) / (unit === 'cal' ? 1 : 10);
+  // Calories are shown whole, so what is left must be worked out from the whole number.
+  const eaten = unit === 'cal' && total !== null ? Math.round(total) : total;
+  const left = target === null || total === null ? null : Math.round((target - eaten) * 10) / 10;
   const note = left === null ? '' : left > 0 ? `${show(left)} ${unit} left` : left === 0 ? 'Target reached' : `${show(-left)} ${unit} over`;
   return h('div', { class: 'meter' },
     h('p', {}, label),
@@ -52,7 +56,7 @@ export function foodScreen({ state, today, date, showAll, macrosOpen, actions })
       h('section', {}, h('h2', {}, date === today ? 'Eaten today' : 'Eaten this day'),
         entries.length ? h('ul', { class: 'foods' }, entries.map((e) => h('li', {},
           h('button', { type: 'button', class: 'food', id: `entry-${e.id}`, onclick: () => actions.editEntry(e.id) },
-            h('span', {}, e.name, h('small', {}, [e.servings !== 1 && servingsLabel(e.servings), e.protein !== null && `${show(F.amountOf(e, 'protein'))} g protein`].filter(Boolean).join(', '))),
+            h('span', {}, e.name, h('small', {}, [amountLabel(e), e.protein !== null && `${show(F.amountOf(e, 'protein'))} g protein`].filter(Boolean).join(' · '))),
             h('b', {}, `${whole(F.amountOf(e, 'calories'))} cal`)))))
           : h('p', { class: 'hint' }, 'Nothing logged yet.'),
         noProtein > 0 && h('p', { class: 'hint' }, `${noProtein === 1 ? '1 food has' : `${noProtein} foods have`} no protein listed, so the total may be low.`),
@@ -64,7 +68,7 @@ export function foodScreen({ state, today, date, showAll, macrosOpen, actions })
       foods.length > 0 && h('section', {}, h('h2', {}, 'My foods'),
         h('ul', { class: 'foods' }, shown.map((f) => h('li', {},
           h('button', { type: 'button', class: 'food', id: `food-${f.id}`, 'aria-label': `${f.name}, change the amount or numbers`, onclick: () => actions.addFood(date, f.id) },
-            h('span', {}, f.name, h('small', {}, (f.servings !== 1 ? `${servingsLabel(f.servings)}, ` : '') + numbers(f)))),
+            h('span', {}, f.name, h('small', {}, [amountLabel(f), numbers(f)].filter(Boolean).join(' · ')))),
           h('button', { type: 'button', class: 'chip', id: `quick-${f.id}`, 'aria-label': `Add ${f.name}`, onclick: () => actions.quickAdd(date, f.id) }, 'Add')))),
         foods.length > 5 && button(showAll ? 'Show fewer' : `Show all ${foods.length}`, actions.toggleAllFoods, '', { id: 'all-foods' }))),
   ];
@@ -98,8 +102,13 @@ export function foodForm({ state, item, editing }) {
   const number = (id, label) => h('label', { class: 'field' }, label,
     h('input', { type: 'text', inputmode: 'decimal', id: `form-${id}`, autocomplete: 'off', value: text(item?.[id]) }));
 
-  const name = h('input', { type: 'text', id: 'form-name', autocomplete: 'off', autocapitalize: 'sentences', maxlength: F.MAX_NAME, value: text(item?.name) });
+  const name = h('input', { type: 'text', id: 'form-name', autocomplete: 'off', autocapitalize: 'sentences', enterkeyhint: 'search', maxlength: F.MAX_NAME, value: text(item?.name) });
   const matches = h('div', { class: 'matches' });
+  const searchButton = h('button', { type: 'button', class: 'button', id: 'form-search', onclick: () => search() }, 'Search');
+  const amount = h('div', { class: 'amount' });
+  const perServing = h('p', { class: 'hint' });
+  let serving = item?.serving ?? null;
+  let chosen = item?.name ?? '';
   const fields = Object.fromEntries(F.NUTRIENTS.map((n) => [n, number(n, FIELDS[n])]));
   const servingsField = h('input', { type: 'text', inputmode: 'decimal', id: 'form-servings', 'aria-label': 'Servings', autocomplete: 'off', value: text(item?.servings ?? 1) });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
@@ -123,33 +132,118 @@ export function foodForm({ state, item, editing }) {
     if (F.isValidServings(next)) servingsField.value = String(next);
     updateTotal();
   };
-  const suggest = () => {
+  const setServing = (label) => {
+    serving = label;
+    perServing.textContent = `${label ? `Numbers are for ${label}` : 'For one serving'}. Leave anything you don’t know blank.`;
+  };
+  const fill = (values, label) => {
+    for (const n of F.NUTRIENTS) input(n).value = text(values[n]);
+    setServing(label);
+    updateTotal();
+  };
+  const clearMatches = () => { searches++; matches.replaceChildren(); searchButton.disabled = false; };
+
+  // A saved food brings its own numbers and usual amount.
+  const useSaved = (food) => {
+    clearMatches();
+    amount.replaceChildren();
+    name.value = chosen = food.name;
+    servingsField.value = text(food.servings);
+    fill(food, food.serving);
+  };
+  // A searched food lets you choose the serving, and the numbers follow it.
+  const useFound = (food) => {
+    clearMatches();
+    name.value = chosen = S.fullName(food);
+    servingsField.value = '1';
+    const choices = S.servingChoices(food);
+    const typed = h('input', { type: 'text', inputmode: 'decimal', id: 'form-amount', autocomplete: 'off', value: '100' });
+    const typedField = h('label', { class: 'field', hidden: true }, food.unit === 'ml' ? 'Milliliters' : 'Grams', typed);
+    const update = () => {
+      const choice = choices[select.value];
+      typedField.hidden = Boolean(choice);
+      if (choice) return fill(S.forAmount(food, choice.amount), choice.label);
+      let value = null;
+      try { value = F.parseNumber(typed.value, 'Amount'); } catch { /* treated as blank */ }
+      if (value > 0 && value <= S.MAX_AMOUNT) fill(S.forAmount(food, value), `${value} ${food.unit}`);
+      else fill({ calories: null, protein: null, carbs: null, fat: null }, null);
+    };
+    const select = h('select', { id: 'form-serving', onchange: update }, choices.map((c, i) => h('option', { value: i }, c.label)),
+      h('option', { value: 'other' }, food.unit === 'ml' ? 'Enter milliliters' : 'Enter grams'));
+    typed.addEventListener('input', update);
+    amount.replaceChildren(h('label', { class: 'field' }, 'Serving size', select), typedField, h('p', { class: 'hint' }, food.source === S.USDA
+      ? 'Numbers from the USDA. Change any that don’t match yours.'
+      : 'Numbers from Open Food Facts, which volunteers fill in. Check them against the label.'));
+    update();
+  };
+
+  const match = (title, detail, onclick) => h('button', { type: 'button', class: 'match', onclick }, title, h('small', {}, detail));
+  const found = (food) => {
+    const { label, amount: size } = S.servingChoices(food)[0];
+    const { calories, protein } = S.forAmount(food, size);
+    return match(S.fullName(food), [`${whole(calories)} cal`, protein !== null && `${show(protein)} g protein`, label].filter(Boolean).join(' · '), () => useFound(food));
+  };
+  const saved = () => {
     const typed = name.value.trim().toLowerCase();
-    const found = F.matchFoods(state, name.value).filter((f) => f.name.toLowerCase() !== typed || input('calories').value === '');
-    matches.replaceChildren(...found.map((f) => h('button', { type: 'button', class: 'match', onclick: () => {
-      name.value = f.name;
-      for (const n of F.NUTRIENTS) input(n).value = text(f[n]);
-      servingsField.value = text(f.servings);
-      matches.replaceChildren();
-      updateTotal();
-    } }, f.name, h('small', {}, `${whole(f.calories)} cal per serving`))));
+    return F.matchFoods(state, name.value).filter((f) => f.name.toLowerCase() !== typed || input('calories').value === '')
+      .map((f) => match(f.name, `My foods · ${numbers(f)}`, () => useSaved(f)));
+  };
+  const group = (title, ...items) => [h('h3', {}, title), ...items];
+  const note = (message) => h('p', { class: 'hint' }, message);
+
+  // While typing: only what is already on the phone. Nothing is sent.
+  let searches = 0;
+  const suggest = async () => {
+    const turn = ++searches;
+    searchButton.disabled = false;
+    // Starting a different name means the chosen serving no longer applies.
+    if (name.value.trim()[0]?.toLowerCase() !== chosen[0]?.toLowerCase()) { amount.replaceChildren(); setServing(null); chosen = ''; }
+    const mine = saved();
+    matches.replaceChildren(...mine);
+    const basics = await S.loadBasics().catch(() => []);
+    if (turn === searches) matches.replaceChildren(...mine, ...S.searchBasics(basics, name.value, 3).map(found));
+  };
+  // The Search button: more basic foods, plus packaged foods from the internet.
+  const search = async () => {
+    const query = name.value;
+    if (!query.trim()) return name.focus();
+    const turn = ++searches;
+    name.blur(); // puts the keyboard away so the results can be seen
+    searchButton.disabled = true;
+    const packaged = S.searchPackaged(query).then((list) => (list.length ? list.map(found) : [note('No packaged foods found. Try the brand name, or enter it yourself below.')]),
+      () => [note(navigator.onLine === false
+        ? 'You’re offline, so packaged foods can’t be searched. You can still enter it yourself below.'
+        : 'Packaged food search isn’t answering right now. Try again, or enter it yourself below.')]);
+    const basics = S.searchBasics(await S.loadBasics().catch(() => []), query, 4).map(found);
+    if (turn !== searches) return;
+    const mine = saved();
+    const local = [...(mine.length ? group('My foods', mine) : []), ...(basics.length ? group('Basic foods', basics) : [])].flat();
+    const status = h('div', { class: 'matches', role: 'status' }, note('Searching…'));
+    matches.replaceChildren(...local, h('h3', {}, 'Packaged foods'), status);
+    const list = await packaged;
+    if (turn !== searches) return;
+    status.replaceChildren(...list);
+    searchButton.disabled = false;
   };
   name.addEventListener('input', suggest);
+  name.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); search(); } });
   for (const el of [...F.NUTRIENTS.map(input), servingsField]) el.addEventListener('input', updateTotal);
+  setServing(serving);
   updateTotal();
+  S.loadBasics().catch(() => {}); // ready before the first letter is typed
 
   return {
     body: [
-      h('label', { class: 'field' }, 'Name', name), matches,
+      h('div', { class: 'find' }, h('label', { class: 'field' }, 'Food', name), searchButton), matches, amount,
       h('div', { class: 'pair' }, F.NUTRIENTS.map((n) => fields[n])),
-      h('p', { class: 'hint' }, 'For one serving. Leave anything you don’t know blank.'),
+      perServing,
       h('div', { class: 'servings' }, h('span', {}, 'Servings'),
         h('button', { type: 'button', class: 'chip', 'aria-label': 'Half a serving less', onclick: step(-0.5) }, '−'), servingsField,
         h('button', { type: 'button', class: 'chip', 'aria-label': 'Half a serving more', onclick: step(0.5) }, '+')),
       total,
       h('label', { class: 'tick' }, save, editing ? 'Also save these numbers to My foods' : 'Save to My foods'),
     ],
-    read: () => ({ input: { name: name.value, ...readNumbers() }, save: save.checked }),
+    read: () => ({ input: { name: name.value, serving, ...readNumbers() }, save: save.checked }),
   };
 }
 

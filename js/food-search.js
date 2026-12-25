@@ -1,0 +1,135 @@
+// Finding foods: the built-in USDA list (works offline) and Open Food Facts (online).
+//
+// Every result has the same shape, with nutrition per 100 g (or 100 ml):
+// { name, brand, source, unit, per100: { calories, protein, carbs, fat }, servings: [{ label, amount }] }
+// null nutrition means "not known" and is never treated as 0.
+
+import { NUTRIENTS, MAX_NAME, MAX_SERVING } from './food.js';
+
+export const USDA = 'USDA';
+export const PACKAGED = 'Open Food Facts';
+export const MAX_AMOUNT = 5000;
+
+const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+// ---------- Basic foods ----------
+
+const SKIP = new Set(['and', 'with', 'of', 'the', 'a', 'in']);
+const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\p{N}%]+/u).filter((w) => w && !SKIP.has(w));
+const single = (word) => {
+  if (word.length < 4 || !word.endsWith('s') || word.endsWith('ss')) return word;
+  return word.endsWith('ies') ? `${word.slice(0, -3)}y` : word.endsWith('oes') ? word.slice(0, -2) : word.slice(0, -1);
+};
+
+// Prepares data/basic-foods.json for searching. See tools/make-basic-foods.py.
+export function readBasics({ common, foods }) {
+  return foods.map(([name, calories, protein, carbs, fat, servings], i) => ({
+    common: i < common,
+    words: wordsIn(name),
+    food: {
+      name: cut(name, MAX_NAME), brand: '', source: USDA, unit: 'g', per100: { calories, protein, carbs, fat },
+      servings: servings.map(([label, grams]) => ({ label: cut(`${label}, ${grams < 10 ? grams : Math.round(grams)} g`, MAX_SERVING), amount: grams })),
+    },
+  }));
+}
+
+// Every typed word must start a word in the name, in any order. Common foods come
+// first, then names that begin with what was typed, then shorter names.
+export function searchBasics(basics, text, limit) {
+  const typed = wordsIn(text);
+  if (!typed.length || typed.join('').length < 2) return [];
+  const starts = (word, t) => word.startsWith(t) || single(word).startsWith(single(t));
+  const found = [];
+  basics.forEach(({ common, words, food }, order) => {
+    if (!typed.every((t) => words.some((w) => starts(w, t)))) return;
+    const exact = typed.filter((t) => words.some((w) => single(w) === single(t))).length;
+    const score = (common ? 0 : 1000) - exact * 100 + (typed.some((t) => starts(words[0], t)) ? 0 : 50) + (common ? 0 : food.name.length);
+    found.push({ score, order, food });
+  });
+  return found.sort((a, b) => a.score - b.score || a.order - b.order).slice(0, limit).map((f) => f.food);
+}
+
+let basics = null;
+export function loadBasics() {
+  basics ??= fetch('./data/basic-foods.json').then((r) => {
+    if (!r.ok) throw new Error('missing');
+    return r.json();
+  }).then(readBasics).catch((err) => { basics = null; throw err; });
+  return basics;
+}
+
+// ---------- Packaged foods ----------
+
+const SERVER = 'https://search.openfoodfacts.org/search';
+const FIELDS = 'product_name,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
+
+// Only the words typed are sent. Symbols are dropped because the server reads some as commands.
+export function packagedUrl(text) {
+  const words = tidy(text.replace(/[^\p{L}\p{N}%' ]+/gu, ' ')).split(' ').filter((w) => !/^(and|or|not|to)$/i.test(w)).join(' ').slice(0, 80);
+  if (!/[\p{L}\p{N}]/u.test(words)) return null;
+  const query = new URLSearchParams({ q: `(${words}) AND countries:"en:united-states"`, langs: 'en', page_size: '30', fields: FIELDS });
+  return `${SERVER}?${query}`;
+}
+
+// Volunteers type these in, so impossible values are dropped and repeats are merged.
+export function readPackaged(data, limit = 12) {
+  if (!Array.isArray(data?.hits)) throw new Error('unexpected answer');
+  const seen = new Set();
+  const results = [];
+  for (const hit of data.hits) {
+    const name = tidy(hit.product_name);
+    const value = (key, max) => {
+      const n = hit.nutriments?.[`${key}_100g`];
+      return typeof n === 'number' && n >= 0 && n <= max ? n : null;
+    };
+    const per100 = { calories: value('energy-kcal', 950), protein: value('proteins', 100), carbs: value('carbohydrates', 100), fat: value('fat', 100) };
+    if (!name || per100.calories === null) continue;
+
+    const listed = Array.isArray(hit.brands) ? hit.brands[0] : hit.brands;
+    const brand = tidy(String(listed ?? '').replace(/^[a-z]{2}:/, '').replace(/-/g, ' '));
+    const unit = hit.serving_quantity_unit === 'ml' ? 'ml' : 'g';
+    const amount = Number(hit.serving_quantity);
+    const servings = [];
+    if (amount >= 2 && amount <= MAX_AMOUNT) {
+      const size = tidy(hit.serving_size);
+      const measured = `${Math.round(amount * 10) / 10} ${unit}`;
+      const plain = !size || /^[\d.,]+ ?(g|ml|grams?)$/i.test(size);
+      servings.push({ amount, label: cut(plain ? measured : /\d ?(g|ml)\b/i.test(size) ? size : `${size}, ${measured}`, MAX_SERVING) });
+    }
+    const key = [name.toLowerCase(), brand.toLowerCase(), Math.round(per100.calories / 5), Math.round(amount) || 0].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push({ name: cut(name, MAX_NAME), brand: name.toLowerCase().includes(brand.toLowerCase().split(' ')[0]) ? '' : brand, source: PACKAGED, unit, per100, servings });
+  }
+  // Ones with a serving size are the most useful, so they go first.
+  return results.sort((a, b) => b.servings.length - a.servings.length).slice(0, limit);
+}
+
+export async function searchPackaged(text) {
+  const url = packagedUrl(text);
+  if (!url) return [];
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 12000);
+  try {
+    const response = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    return readPackaged(await response.json());
+  } finally { clearTimeout(timer); }
+}
+
+// ---------- Amounts ----------
+
+// The numbers for one serving of `amount` grams (or ml).
+export function forAmount(food, amount) {
+  const values = Object.fromEntries(NUTRIENTS.map((n) => {
+    if (food.per100[n] === null) return [n, null];
+    const value = (food.per100[n] * amount) / 100;
+    return [n, n === 'calories' ? Math.round(value) : Math.round(value * 10) / 10];
+  }));
+  return values;
+}
+
+// What to offer in the serving list, best choice first.
+export const servingChoices = (food) => [...food.servings, ...(food.servings.some((s) => s.amount === 100) ? [] : [{ label: `100 ${food.unit}`, amount: 100 }])];
+export const fullName = (food) => cut(food.brand ? `${food.brand} ${food.name}` : food.name, MAX_NAME);

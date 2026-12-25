@@ -1,0 +1,115 @@
+Chicken breast, cooked|Chicken, broilers or fryers, breast, meat only, cooked, roasted
+Chicken breast, raw|Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw
+Chicken breast, grilled|Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, grilled
+Chicken thigh, cooked|Chicken, broilers or fryers, thigh, meat only, cooked, roasted
+Chicken wing with skin, cooked|Chicken, broilers or fryers, wing, meat and skin, cooked, roasted
+Rotisserie chicken breast|Chicken, broilers or fryers, rotisserie, original seasoning, breast, meat only, cooked
+Turkey breast, cooked|Turkey, whole, breast, meat only, cooked, roasted
+Ground turkey, cooked|Turkey, Ground, cooked
+Turkey deli meat|Turkey breast, sliced, prepackaged
+Ground beef 80/20, cooked|Beef, ground, 80% lean meat / 20% fat, patty, cooked, broiled
+Ground beef 85/15, cooked|Beef, ground, 85% lean meat / 15% fat, patty, cooked, broiled
+Ground beef 90/10, cooked|Beef, ground, 90% lean meat / 10% fat, patty, cooked, broiled
+Ground beef 93/7, cooked|Beef, ground, 93% lean meat / 7% fat, patty, cooked, broiled
+Sirloin steak, cooked|Beef, top sirloin, steak, separable lean only, trimmed to 0" fat, choice, cooked, broiled
+Pork chop, cooked|Pork, fresh, loin, top loin (chops), boneless, separable lean only, cooked, broiled
+Pork tenderloin, cooked|Pork, fresh, loin, tenderloin, separable lean only, cooked, roasted
+Bacon, cooked|Pork, cured, bacon, cooked, baked|1 slice
+Ham, sliced|Ham, sliced, regular (approximately 11% fat)
+Salmon, cooked|Fish, salmon, Atlantic, farmed, cooked, dry heat
+Tuna, canned in water|Fish, tuna, light, canned in water, drained solids
+Tilapia, cooked|Fish, tilapia, cooked, dry heat
+Cod, cooked|Fish, cod, Atlantic, cooked, dry heat
+Shrimp, cooked|Crustaceans, shrimp, cooked
+Egg, whole, raw|Egg, whole, raw, fresh
+Egg, fried|Egg, whole, cooked, fried
+Egg, hard-boiled|Egg, whole, cooked, hard-boiled|1 large
+Eggs, scrambled|Egg, whole, cooked, scrambled
+Egg white|Egg, white, raw, fresh
+Milk, whole|Milk, whole, 3.25% milkfat, with added vitamin D
+Milk, 2%|Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D
+Milk, 1%|Milk, lowfat, fluid, 1% milkfat, with added vitamin A and vitamin D
+Milk, skim|Milk, nonfat, fluid, with added vitamin A and vitamin D (fat free or skim)
+Almond milk, unsweetened|Beverages, almond milk, unsweetened, shelf stable
+Greek yogurt, plain, nonfat|Yogurt, Greek, plain, nonfat
+Greek yogurt, plain, whole milk|Yogurt, Greek, plain, whole milk
+Cottage cheese, 2%|Cheese, cottage, lowfat, 2% milkfat
+Cheddar cheese|Cheese, cheddar|1 oz
+Mozzarella cheese|Cheese, mozzarella, whole milk|1 oz
+Parmesan cheese, grated|Cheese, parmesan, grated|1 tbsp
+Cream cheese|Cheese, cream
+Butter|Butter, salted|1 tbsp
+Olive oil|Oil, olive, salad or cooking|1 tablespoon
+White rice, cooked|Rice, white, long-grain, regular, enriched, cooked
+Brown rice, cooked|Rice, brown, long-grain, cooked
+Pasta, cooked|Pasta, cooked, enriched, without added salt
+Quinoa, cooked|Quinoa, cooked
+Oatmeal, cooked with water|Cereals, oats, regular and quick, unenriched, cooked with water (includes boiling and microwaving), without salt
+Oats, dry|Cereals, oats, regular and quick, not fortified, dry
+White bread|Bread, white, commercially prepared (includes soft bread crumbs)
+Whole wheat bread|Bread, whole-wheat, commercially prepared
+Bagel, plain|Bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)|1 medium bagel
+Flour tortilla|Tortillas, ready-to-bake or -fry, flour, refrigerated
+Corn tortilla|Tortillas, ready-to-bake or -fry, corn|1 tortilla
+Potato, baked with skin|Potatoes, baked, flesh and skin, without salt|1 potato medium
+Mashed potatoes|Potatoes, mashed, home-prepared, whole milk and butter added
+French fries|Fast foods, potato, french fried in vegetable oil|1 serving medium
+Sweet potato, baked|Sweet potato, cooked, baked in skin, flesh, without salt|1 medium
+Black beans, cooked|Beans, black, mature seeds, cooked, boiled, without salt
+Chickpeas, cooked|Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt
+Lentils, cooked|Lentils, mature seeds, cooked, boiled, without salt
+Hummus|Hummus, commercial
+Banana|Bananas, raw|1 medium
+Apple|Apples, raw, with skin|1 medium
+Orange|Oranges, raw, all commercial varieties|1 fruit
+Strawberries|Strawberries, raw|1 cup, whole
+Blueberries|Blueberries, raw
+Raspberries|Raspberries, raw
+Grapes|Grapes, red or green (European type, such as Thompson seedless), raw
+Watermelon|Watermelon, raw
+Pineapple|Pineapple, raw, all varieties
+Mango|Mangos, raw
+Peach|Peaches, yellow, raw|1 medium
+Avocado|Avocados, raw, all commercial varieties
+Broccoli, cooked|Broccoli, cooked, boiled, drained, without salt
+Broccoli, raw|Broccoli, raw
+Carrots, raw|Carrots, raw
+Spinach, raw|Spinach, raw
+Green beans, cooked|Beans, snap, green, cooked, boiled, drained, without salt
+Asparagus, cooked|Asparagus, cooked, boiled, drained
+Bell pepper, raw|Peppers, sweet, red, raw
+Cucumber|Cucumber, with peel, raw
+Tomato|Tomatoes, red, ripe, raw, year round average|1 medium
+Onion, raw|Onions, raw
+Romaine lettuce|Lettuce, cos or romaine, raw
+Corn, cooked|Corn, sweet, yellow, cooked, boiled, drained, without salt|1 ear medium
+Peas, cooked|Peas, green, cooked, boiled, drained, without salt
+Mushrooms, raw|Mushrooms, white, raw
+Zucchini, cooked|Squash, summer, zucchini, includes skin, cooked, boiled, drained, without salt
+Cauliflower, raw|Cauliflower, raw
+Almonds|Nuts, almonds|1 oz
+Peanuts, roasted|Peanuts, all types, dry-roasted, with salt
+Cashews|Nuts, cashew nuts, dry roasted, with salt added|1 oz
+Walnuts|Nuts, walnuts, english|1 oz
+Peanut butter|Peanut butter, smooth style, with salt
+Almond butter|Nuts, almond butter, plain, without salt added
+Chia seeds|Seeds, chia seeds, dried
+Honey|Honey|1 tbsp
+Sugar|Sugars, granulated|1 tsp
+Maple syrup|Syrups, maple
+Mayonnaise|Salad dressing, mayonnaise, regular
+Ketchup|Catsup
+Ranch dressing|Salad dressing, ranch dressing, regular
+Salsa|Sauce, salsa, ready-to-serve
+Coffee, black|Beverages, coffee, brewed, prepared with tap water|1 cup
+Orange juice|Orange juice, raw
+Tofu, firm|Tofu, raw, firm, prepared with calcium sulfate
+Whey protein powder|Beverages, Whey protein powder isolate
+Protein powder|Beverages, Protein powder whey based
+Popcorn, air-popped|Snacks, popcorn, air-popped
+Tortilla chips|Snacks, tortilla chips, plain, white corn, salted
+Potato chips|Snacks, potato chips, plain, salted
+Dark chocolate|Chocolate, dark, 70-85% cacao solids
+Cheese pizza|Fast Food, Pizza Chain, 14" pizza, cheese topping, regular crust|1 slice
+Pancakes|Pancakes, plain, prepared from recipe
+Vanilla ice cream|Ice creams, vanilla

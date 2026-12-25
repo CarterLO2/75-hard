@@ -1,12 +1,14 @@
 # 75 Hard
 
 A 75 Hard checklist and food tracker for iPhone that installs to the Home Screen and works offline.
-Everything you log stays on your phone. There are no accounts and nothing is uploaded.
+Everything you log stays on your phone, and there are no accounts. Searching for packaged
+foods sends only the search words, to Open Food Facts.
 
 **Use it:** open <https://carterlo2.github.io/75-hard/> in Safari, tap Share, then
 Add to Home Screen.
 
-The full plan is in [SPEC.md](SPEC.md). Phases 1 (checklist) and 2 (food) are built.
+The full plan is in [SPEC.md](SPEC.md). Phases 1 (checklist), 2 (food) and 3 (food search)
+are built.
 
 ## Working on it
 
@@ -16,6 +18,8 @@ Plain HTML, CSS and JavaScript with no build step.
 | --- | --- |
 | `js/logic.js` | Day, reset and Day 75 rules. No screens or storage. |
 | `js/food.js` | Food, saved foods, totals and targets. No screens or storage. |
+| `js/food-search.js` | Finding basic and packaged foods, and scaling them to a serving |
+| `data/basic-foods.json` | Basic foods, built by `tools/make-basic-foods.py` |
 | `js/backup.js` | Backup file format and checks |
 | `js/db.js` | On-device storage and database upgrades |
 | `js/screens.js`, `js/food-screens.js`, `js/dom.js` | What each screen shows |
@@ -32,3 +36,9 @@ Plain HTML, CSS and JavaScript with no build step.
 - **Change stored data:** never edit a shipped migration. Raise `SCHEMA_VERSION` in
   `js/backup.js`, then add a migration in `js/db.js` and a matching backup upgrade.
 - **Never commit exported backups.** They are personal data.
+
+## Food data
+
+Basic foods are from [USDA FoodData Central](https://fdc.nal.usda.gov/) (SR Legacy).
+Packaged foods are from [Open Food Facts](https://openfoodfacts.org/), available under the
+Open Database License.

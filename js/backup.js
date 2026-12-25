@@ -1,16 +1,19 @@
 // Turning data into a backup file and back. Pure: no storage or screens.
 
 import { TASKS, CHALLENGE_DAYS, daysBetween, isDateKey, isValidCutoff, isValidWaterGoal, MAX_WATER_OZ } from './logic.js';
-import { NUTRIENTS, isValidAmount, isValidName, isValidServings } from './food.js';
+import { NUTRIENTS, isValidAmount, isValidName, isValidServing, isValidServings } from './food.js';
 
 export const BACKUP_APP = '75-hard';
 
 // Must match the database version in db.js. When the data shape changes, raise both
 // and add an entry here that upgrades older backup data: { 2: (data) => newData }.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+const addServing = (list) => (Array.isArray(list) ? list.map((item) => ({ ...item, serving: null })) : list);
 const upgrades = {
   // Phase 2 added food and daily targets.
   2: (data) => ({ ...data, settings: { ...data.settings, targets: [] }, foods: [], entries: [] }),
+  // Phase 3 added what one serving is.
+  3: (data) => ({ ...data, foods: addServing(data.foods), entries: addServing(data.entries) }),
 };
 
 export function createBackup(state, now) {
@@ -98,8 +101,8 @@ function readFoods(list, checkOwn, ownFields) {
   return list.map((item) => {
     if (!isObject(item) || !Number.isInteger(item.id) || ids.has(item.id) || !checkOwn(item)) damaged();
     ids.add(item.id);
-    if (!isValidName(item.name) || !isValidServings(item.servings) || item.calories === null) damaged();
-    const clean = { id: item.id, name: item.name, servings: item.servings, ...ownFields(item) };
+    if (!isValidName(item.name) || !isValidServings(item.servings) || !isValidServing(item.serving) || item.calories === null) damaged();
+    const clean = { id: item.id, name: item.name, serving: item.serving, servings: item.servings, ...ownFields(item) };
     for (const n of NUTRIENTS) {
       if (item[n] !== null && !isValidAmount(item[n], n)) damaged();
       clean[n] = item[n];

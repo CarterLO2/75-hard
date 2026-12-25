@@ -261,6 +261,7 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
       h('section', {}, h('h2', {}, 'About'),
         row('Works offline', offlineReady ? 'Ready' : 'Not ready yet. Open the app while online.'),
         row('Protected storage', persisted ? 'On' : 'Not granted by this phone. Back up weekly.'),
+        row('Food search', 'Basic foods: USDA FoodData Central, stored on this phone. Packaged foods: Open Food Facts (openfoodfacts.org, Open Database License). Only the words you search for are sent there.'),
         row('Version', APP_VERSION))),
   ];
 }
