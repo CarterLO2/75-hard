@@ -12,7 +12,8 @@ phone with their own private data.
 - Hosted as static files on GitHub Pages from a public repo. The site lives under
   a subpath (`/75-hard/`), so use relative paths everywhere, including the manifest
   and service worker.
-- Must work offline once installed. Food search is the only online feature.
+- Must work offline once installed. Only food search and barcode lookup go
+  online, and they send only the words or the barcode number.
 - Build one phase at a time. Stop at the end of each phase so it can be tested on
   a real iPhone before starting the next.
 
@@ -91,8 +92,13 @@ a force-quit, and an export can be imported into a fresh install.
 
 ## Phase 4: Food camera (free only)
 
-- Scan a barcode to look up a packaged food.
-- Photo recognition is undecided. It must not need a paid service.
+- Scan a barcode, or type its number, to look up a packaged food in Open Food Facts.
+  The picture is read on the phone and never saved or sent.
+- Ask an AI about a meal photo, using an AI app the user already has. Claude is the
+  default, with ChatGPT and Gemini as options. The app copies a question to the
+  clipboard, and reads the answer pasted back. The app never contacts an AI itself, so
+  there is no key and no cost.
+- Results always fill in the form for review. Nothing is logged automatically.
 
 ## Phase 5: Workouts
 

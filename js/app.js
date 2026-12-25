@@ -123,6 +123,8 @@ async function askOunces(title, label, value = '') {
   } }, cancel] });
 }
 
+const chooseAi = (aiApp) => change((s) => ({ ...s, settings: { ...s.settings, aiApp } }));
+
 const actions = {
   showTab(id) { tab = id; month = null; foodDate = null; showAllFoods = false; editingLastDay = false; render(); goTop(); },
   showMonth(value) { month = value; render(); },
@@ -140,7 +142,7 @@ const actions = {
   },
   async addFood(date, foodId = null) {
     const item = state.foods.find((f) => f.id === foodId);
-    const form = foodForm({ state, item });
+    const form = foodForm({ state, item, chooseAi });
     const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, actions: [
       { label: 'Add', kind: 'primary', value: () => {
         const { input, save } = form.read();
@@ -155,7 +157,7 @@ const actions = {
   },
   async editEntry(id) {
     const entry = state.entries.find((e) => e.id === id);
-    const form = foodForm({ state, item: entry, editing: true });
+    const form = foodForm({ state, item: entry, editing: true, chooseAi });
     const result = await ask({ title: 'Edit food', body: form.body, actions: [
       { label: 'Save', kind: 'primary', value: () => {
         const { input, save } = form.read();

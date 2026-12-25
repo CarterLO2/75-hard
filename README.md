@@ -1,14 +1,14 @@
 # 75 Hard
 
 A 75 Hard checklist and food tracker for iPhone that installs to the Home Screen and works offline.
-Everything you log stays on your phone, and there are no accounts. Searching for packaged
-foods sends only the search words, to Open Food Facts.
+Everything you log stays on your phone, and there are no accounts. Looking up packaged
+foods sends only the search words or barcode number, to Open Food Facts.
 
 **Use it:** open <https://carterlo2.github.io/75-hard/> in Safari, tap Share, then
 Add to Home Screen.
 
-The full plan is in [SPEC.md](SPEC.md). Phases 1 (checklist), 2 (food) and 3 (food search)
-are built.
+The full plan is in [SPEC.md](SPEC.md). Phases 1 (checklist), 2 (food), 3 (food search)
+and 4 (food camera) are built.
 
 ## Working on it
 
@@ -19,6 +19,9 @@ Plain HTML, CSS and JavaScript with no build step.
 | `js/logic.js` | Day, reset and Day 75 rules. No screens or storage. |
 | `js/food.js` | Food, saved foods, totals and targets. No screens or storage. |
 | `js/food-search.js` | Finding basic and packaged foods, and scaling them to a serving |
+| `js/barcode.js`, `js/scanner.js` | Checking barcode numbers, and the camera |
+| `js/ask-ai.js` | The question to copy to an AI app, and reading its answer |
+| `vendor/zxing-wasm/` | Barcode reader, unmodified files from zxing-wasm 3.1.9 (MIT, contains Apache-2.0 zxing-cpp) |
 | `data/basic-foods.json` | Basic foods, built by `tools/make-basic-foods.py` |
 | `js/backup.js` | Backup file format and checks |
 | `js/db.js` | On-device storage and database upgrades |

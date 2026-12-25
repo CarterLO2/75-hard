@@ -2,18 +2,21 @@
 
 import { TASKS, CHALLENGE_DAYS, daysBetween, isDateKey, isValidCutoff, isValidWaterGoal, MAX_WATER_OZ } from './logic.js';
 import { NUTRIENTS, isValidAmount, isValidName, isValidServing, isValidServings } from './food.js';
+import { isAiApp } from './ask-ai.js';
 
 export const BACKUP_APP = '75-hard';
 
 // Must match the database version in db.js. When the data shape changes, raise both
 // and add an entry here that upgrades older backup data: { 2: (data) => newData }.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 const addServing = (list) => (Array.isArray(list) ? list.map((item) => ({ ...item, serving: null })) : list);
 const upgrades = {
   // Phase 2 added food and daily targets.
   2: (data) => ({ ...data, settings: { ...data.settings, targets: [] }, foods: [], entries: [] }),
   // Phase 3 added what one serving is.
   3: (data) => ({ ...data, foods: addServing(data.foods), entries: addServing(data.entries) }),
+  // Phase 4 added which AI app to use for photos.
+  4: (data) => ({ ...data, settings: { ...data.settings, aiApp: 'claude' } }),
 };
 
 export function createBackup(state, now) {
@@ -51,7 +54,7 @@ export function parseBackup(text) {
 function readState({ settings, attempts, days, foods, entries }) {
   if (!isObject(settings) || ![attempts, days, foods, entries].every(Array.isArray)) damaged();
   const { waterGoal, cutoffMinutes, createdAt, lastBackupAt } = settings;
-  if (!isValidWaterGoal(waterGoal) || !isValidCutoff(cutoffMinutes)) damaged();
+  if (!isValidWaterGoal(waterGoal) || !isValidCutoff(cutoffMinutes) || !isAiApp(settings.aiApp)) damaged();
   if (![createdAt, lastBackupAt].every((t) => t === null || isTimestamp(t))) damaged();
 
   const cleanDays = {};
@@ -78,7 +81,7 @@ function readState({ settings, attempts, days, foods, entries }) {
   });
 
   return {
-    settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets) },
+    settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets), aiApp: settings.aiApp },
     attempts: cleanAttempts,
     days: cleanDays,
     foods: readFoods(foods, (f) => isTimestamp(f.lastUsedAt), ({ lastUsedAt }) => ({ lastUsedAt })),

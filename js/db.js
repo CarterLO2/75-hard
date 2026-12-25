@@ -28,6 +28,7 @@ export const MIGRATIONS = {
       };
     }
   },
+  4: () => {}, // settings.aiApp: loadState fills it in from DEFAULT_SETTINGS
 };
 
 const STORES = ['settings', 'attempts', 'days', 'foods', 'entries'];

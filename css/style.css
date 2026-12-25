@@ -158,6 +158,13 @@ summary::after { content: '+'; margin-left: 8px; font-size: 20px; }
 .matches { display: grid; gap: 6px; }
 .matches:empty, .amount:empty, .total:empty { display: none; }
 .find { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.helpers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.helpers .button { padding-inline: 8px; }
+.camera { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: #000; }
+textarea { width: 100%; min-height: 96px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; font: inherit; font-weight: 400; resize: vertical; }
+a.button { display: grid; place-items: center; text-decoration: none; }
+.ask-steps { display: grid; gap: 16px; padding: 0; list-style: none; }
+.ask-steps li { display: grid; gap: 8px; }
 .amount { display: grid; gap: 10px; }
 .amount select { width: 100%; font-weight: 400; }
 [hidden] { display: none !important; }

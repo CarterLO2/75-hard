@@ -3,7 +3,9 @@
 import * as L from './logic.js';
 import * as F from './food.js';
 import * as S from './food-search.js';
-import { h, header, button, longDate } from './dom.js';
+import { AI_APPS, question, readAnswer } from './ask-ai.js';
+import { scanBarcode } from './scanner.js';
+import { h, ask, header, button, longDate } from './dom.js';
 
 const FIELDS = { calories: 'Calories', protein: 'Protein (g)', carbs: 'Carbs (g)', fat: 'Fat (g)' };
 const show = (value) => (value === null ? '–' : value.toLocaleString(undefined, { maximumFractionDigits: 1 }));
@@ -97,7 +99,7 @@ export function foodSummary(state, date) {
 
 // The add and edit form. Returns { body, read }, where read() gives the values or
 // throws a message to show.
-export function foodForm({ state, item, editing }) {
+export function foodForm({ state, item, editing, chooseAi }) {
   const text = (value) => (value === null || value === undefined ? '' : String(value));
   const number = (id, label) => h('label', { class: 'field' }, label,
     h('input', { type: 'text', inputmode: 'decimal', id: `form-${id}`, autocomplete: 'off', value: text(item?.[id]) }));
@@ -109,6 +111,7 @@ export function foodForm({ state, item, editing }) {
   const perServing = h('p', { class: 'hint' });
   let serving = item?.serving ?? null;
   let chosen = item?.name ?? '';
+  let lookedUp = false; // whether the numbers came from a search, scan or AI, not from typing
   const fields = Object.fromEntries(F.NUTRIENTS.map((n) => [n, number(n, FIELDS[n])]));
   const servingsField = h('input', { type: 'text', inputmode: 'decimal', id: 'form-servings', 'aria-label': 'Servings', autocomplete: 'off', value: text(item?.servings ?? 1) });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
@@ -147,6 +150,7 @@ export function foodForm({ state, item, editing }) {
   const useSaved = (food) => {
     clearMatches();
     amount.replaceChildren();
+    lookedUp = false;
     name.value = chosen = food.name;
     servingsField.value = text(food.servings);
     fill(food, food.serving);
@@ -154,6 +158,7 @@ export function foodForm({ state, item, editing }) {
   // A searched food lets you choose the serving, and the numbers follow it.
   const useFound = (food) => {
     clearMatches();
+    lookedUp = true;
     name.value = chosen = S.fullName(food);
     servingsField.value = '1';
     const choices = S.servingChoices(food);
@@ -225,6 +230,41 @@ export function foodForm({ state, item, editing }) {
     status.replaceChildren(...list);
     searchButton.disabled = false;
   };
+  // The camera button: finds the exact product from its barcode.
+  const scan = async () => {
+    const code = await scanBarcode();
+    if (!code) return;
+    clearMatches();
+    const turn = searches;
+    // Never leave the last product's numbers under a new barcode.
+    if (lookedUp) {
+      lookedUp = false;
+      name.value = chosen = '';
+      servingsField.value = '1';
+      amount.replaceChildren();
+      fill({ calories: null, protein: null, carbs: null, fat: null }, null);
+    }
+    matches.replaceChildren(note('Looking up the barcode…'));
+    let message;
+    try {
+      const food = await S.lookUpBarcode(code);
+      if (turn !== searches) return;
+      if (food) return useFound(food);
+      message = `No product is listed for barcode ${code}. Enter the numbers from its label below, and it will be in My foods next time.`;
+    } catch {
+      message = navigator.onLine === false
+        ? 'You’re offline, so the barcode can’t be looked up. Enter the numbers from the label below, or scan again later.'
+        : 'Barcode lookup isn’t answering right now. Scan again, or enter the numbers from the label below.';
+    }
+    if (turn === searches) matches.replaceChildren(note(message));
+  };
+  const estimate = async () => {
+    const answer = await askAi(state.settings.aiApp, chooseAi);
+    if (!answer) return;
+    useSaved(answer);
+    lookedUp = true;
+    amount.replaceChildren(note('Estimated from a photo. Portion size, oil and sauces are the likeliest to be off, so change anything that looks wrong.'));
+  };
   name.addEventListener('input', suggest);
   name.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); search(); } });
   for (const el of [...F.NUTRIENTS.map(input), servingsField]) el.addEventListener('input', updateTotal);
@@ -234,7 +274,9 @@ export function foodForm({ state, item, editing }) {
 
   return {
     body: [
-      h('div', { class: 'find' }, h('label', { class: 'field' }, 'Food', name), searchButton), matches, amount,
+      h('div', { class: 'find' }, h('label', { class: 'field' }, 'Food', name), searchButton),
+      h('div', { class: 'helpers' }, button('Scan barcode', scan, '', { id: 'form-scan' }), button('Ask an AI', estimate, '', { id: 'form-ask-ai' })),
+      matches, amount,
       h('div', { class: 'pair' }, F.NUTRIENTS.map((n) => fields[n])),
       perServing,
       h('div', { class: 'servings' }, h('span', {}, 'Servings'),
@@ -245,6 +287,53 @@ export function foodForm({ state, item, editing }) {
     ],
     read: () => ({ input: { name: name.value, serving, ...readNumbers() }, save: save.checked }),
   };
+}
+
+// Walks through asking an AI app about a photo. Resolves to the food from the pasted
+// answer, or null. Safe to close and reopen part way: any copied answer still works.
+function askAi(current, chooseAi) {
+  const app = h('select', { id: 'ai-app' }, Object.entries(AI_APPS).map(([id, { name }]) => h('option', { value: id }, name)));
+  app.value = current;
+  const details = h('input', { type: 'text', id: 'ai-details', autocomplete: 'off', maxlength: 300, placeholder: 'About 2 cups, cooked in butter' });
+  const copied = h('p', { class: 'hint', role: 'status' });
+  const answer = h('textarea', { id: 'ai-answer', rows: 4, autocomplete: 'off', spellcheck: 'false' });
+  const open = h('a', { class: 'button', id: 'ai-open', target: '_blank', rel: 'noopener noreferrer' });
+  const say = h('p', {});
+  const showApp = () => {
+    const { name, url } = AI_APPS[app.value];
+    open.href = url;
+    open.textContent = `Open ${name}`;
+    say.textContent = `In ${name}, add your photo, paste the question and send it. Then copy the whole answer.`;
+  };
+  app.addEventListener('change', () => { showApp(); chooseAi(app.value); });
+  showApp();
+
+  const copy = async () => {
+    const text = question(details.value);
+    try {
+      await navigator.clipboard.writeText(text);
+      copied.textContent = 'Copied.';
+    } catch {
+      copied.replaceChildren('Copying was blocked. Select this text and copy it:', h('textarea', { readonly: true, rows: 6, 'aria-label': 'Question to copy', value: text }));
+    }
+  };
+  const paste = async () => {
+    try { answer.value = await navigator.clipboard.readText(); } catch { answer.focus(); }
+  };
+  const step = (title, ...content) => h('li', {}, h('h3', {}, title), content);
+  return ask({
+    title: 'Ask an AI about a photo',
+    body: h('ol', { class: 'ask-steps' },
+      step('1. Copy the question', h('label', { class: 'field' }, 'Anything it can’t see (optional)', details), button('Copy question', copy, '', { id: 'ai-copy' }), copied),
+      step('2. Ask with your photo', h('label', { class: 'field' }, 'AI app', app), open, say,
+        h('p', { class: 'hint' }, 'Your photo goes to that company under your own account. This app never sees or sends it.')),
+      step('3. Paste the answer', button('Paste answer', paste, '', { id: 'ai-paste' }), h('label', { class: 'field' }, 'Answer', answer))),
+    actions: [{ label: 'Use answer', kind: 'primary', value: () => {
+      if (!answer.value.trim()) throw new Error('Paste the AI’s answer first.');
+      return readAnswer(answer.value);
+    } }, { label: 'Cancel' }],
+    onOpen: () => {},
+  });
 }
 
 export function targetsForm(current) {

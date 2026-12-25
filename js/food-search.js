@@ -72,51 +72,72 @@ export function packagedUrl(text) {
   return `${SERVER}?${query}`;
 }
 
-// Volunteers type these in, so impossible values are dropped and repeats are merged.
+// Turns one Open Food Facts product into a result. Volunteers type these in, so
+// impossible values are dropped.
+function readProduct(product) {
+  const name = tidy(product.product_name);
+  const value = (key, max) => {
+    const n = product.nutriments?.[`${key}_100g`];
+    return typeof n === 'number' && n >= 0 && n <= max ? n : null;
+  };
+  const per100 = { calories: value('energy-kcal', 950), protein: value('proteins', 100), carbs: value('carbohydrates', 100), fat: value('fat', 100) };
+  const listed = Array.isArray(product.brands) ? product.brands[0] : product.brands?.split(',')[0];
+  const brand = tidy(String(listed ?? '').replace(/^[a-z]{2}:/, '').replace(/-/g, ' '));
+  const unit = product.serving_quantity_unit === 'ml' ? 'ml' : 'g';
+  const amount = Number(product.serving_quantity);
+  const servings = [];
+  if (amount >= 2 && amount <= MAX_AMOUNT) {
+    const size = tidy(product.serving_size);
+    const measured = `${Math.round(amount * 10) / 10} ${unit}`;
+    const plain = !size || /^[\d.,]+ ?(g|ml|grams?)$/i.test(size);
+    servings.push({ amount, label: cut(plain ? measured : /\d ?(g|ml)\b/i.test(size) ? size : `${size}, ${measured}`, MAX_SERVING) });
+  }
+  const repeats = name.toLowerCase().includes(brand.toLowerCase().split(' ')[0]);
+  return { name: cut(name, MAX_NAME), brand: repeats ? '' : brand, source: PACKAGED, unit, per100, servings };
+}
+
+// Search results: only ones with calories, repeats merged, and ones with a serving first.
 export function readPackaged(data, limit = 12) {
   if (!Array.isArray(data?.hits)) throw new Error('unexpected answer');
   const seen = new Set();
   const results = [];
   for (const hit of data.hits) {
-    const name = tidy(hit.product_name);
-    const value = (key, max) => {
-      const n = hit.nutriments?.[`${key}_100g`];
-      return typeof n === 'number' && n >= 0 && n <= max ? n : null;
-    };
-    const per100 = { calories: value('energy-kcal', 950), protein: value('proteins', 100), carbs: value('carbohydrates', 100), fat: value('fat', 100) };
-    if (!name || per100.calories === null) continue;
-
-    const listed = Array.isArray(hit.brands) ? hit.brands[0] : hit.brands;
-    const brand = tidy(String(listed ?? '').replace(/^[a-z]{2}:/, '').replace(/-/g, ' '));
-    const unit = hit.serving_quantity_unit === 'ml' ? 'ml' : 'g';
-    const amount = Number(hit.serving_quantity);
-    const servings = [];
-    if (amount >= 2 && amount <= MAX_AMOUNT) {
-      const size = tidy(hit.serving_size);
-      const measured = `${Math.round(amount * 10) / 10} ${unit}`;
-      const plain = !size || /^[\d.,]+ ?(g|ml|grams?)$/i.test(size);
-      servings.push({ amount, label: cut(plain ? measured : /\d ?(g|ml)\b/i.test(size) ? size : `${size}, ${measured}`, MAX_SERVING) });
-    }
-    const key = [name.toLowerCase(), brand.toLowerCase(), Math.round(per100.calories / 5), Math.round(amount) || 0].join('|');
+    const food = readProduct(hit);
+    if (!food.name || food.per100.calories === null) continue;
+    const key = [fullName(food).toLowerCase(), Math.round(food.per100.calories / 5), Math.round(food.servings[0]?.amount ?? 0)].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
-    results.push({ name: cut(name, MAX_NAME), brand: name.toLowerCase().includes(brand.toLowerCase().split(' ')[0]) ? '' : brand, source: PACKAGED, unit, per100, servings });
+    results.push(food);
   }
-  // Ones with a serving size are the most useful, so they go first.
   return results.sort((a, b) => b.servings.length - a.servings.length).slice(0, limit);
 }
 
-export async function searchPackaged(text) {
-  const url = packagedUrl(text);
-  if (!url) return [];
+// A barcode lookup: one food, or null if it isn't listed. Calories may be unknown.
+export function readScanned(data) {
+  if (data?.status === 0) return null;
+  if (!data?.product) throw new Error('unexpected answer');
+  const food = readProduct(data.product);
+  return food.name ? food : null;
+}
+
+async function getJson(url, accept = (r) => r.ok) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 12000);
   try {
     const response = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!response.ok) throw new Error(`status ${response.status}`);
-    return readPackaged(await response.json());
+    if (!accept(response)) throw new Error(`status ${response.status}`);
+    return await response.json();
   } finally { clearTimeout(timer); }
 }
+
+export async function searchPackaged(text) {
+  const url = packagedUrl(text);
+  return url ? readPackaged(await getJson(url)) : [];
+}
+
+// Only the barcode number is sent. The server answers 404 for a product it doesn't have.
+export const lookUpBarcode = async (code) =>
+  readScanned(await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`, (r) => r.ok || r.status === 404));
 
 // ---------- Amounts ----------
 

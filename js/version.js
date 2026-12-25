@@ -1,2 +1,2 @@
 // Raise this and VERSION in sw.js together for every release.
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';

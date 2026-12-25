@@ -18,10 +18,12 @@ export const header = (title, ...rest) => h('header', {}, h('div', { class: 'inn
 
 // Opens a dialog. Each action is { label, kind, value }, where value may be a function
 // that reads the form and may throw a message to show. Resolves to null if dismissed.
-export function ask({ title, body = [], actions }) {
+// onOpen, if given, receives a function that closes the dialog with a result.
+export function ask({ title, body = [], actions, onOpen }) {
   return new Promise((resolve) => {
     // Finishes at once: browsers can deliver the dialog's own 'close' event late.
-    const finish = (result) => { dialog.close(); dialog.remove(); resolve(result); };
+    let done = false;
+    const finish = (result) => { if (done) return; done = true; dialog.close(); dialog.remove(); resolve(result); };
     const error = h('p', { class: 'error', role: 'alert' });
     const buttons = actions.map(({ label, kind = '', value = null }, i) => h('button', {
       type: i === 0 ? 'submit' : 'button',
@@ -38,7 +40,8 @@ export function ask({ title, body = [], actions }) {
     document.body.append(dialog);
     dialog.showModal();
     // With nothing to type, start at the top instead of jumping to the first button.
-    if (!dialog.querySelector('input')) { dialog.querySelector('h2').focus(); dialog.scrollTop = 0; }
+    if (onOpen || !dialog.querySelector('input')) { dialog.querySelector('h2').focus(); dialog.scrollTop = 0; }
+    onOpen?.(finish);
   });
 }
 

@@ -1,5 +1,6 @@
 import './logic.test.js';
 import './food.test.js';
 import './food-search.test.js';
+import './food-camera.test.js';
 import { run } from './harness.js';
 if (await run(print)) quit(1);

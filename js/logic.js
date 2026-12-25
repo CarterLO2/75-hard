@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   createdAt: null,
   lastBackupAt: null,
   targets: [], // [{ from: date, calories, protein }], oldest first
+  aiApp: 'claude', // which AI app to open for photos: see ask-ai.js
 });
 
 export const TASKS = ['workout1', 'workout2', 'diet', 'water', 'reading', 'photo'];

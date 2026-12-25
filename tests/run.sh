@@ -14,7 +14,7 @@ done
 
 # Every app file must be in the offline list, and the versions must agree.
 if [ -f sw.js ]; then
-  for f in index.html manifest.webmanifest css/*.css data/*.json js/*.js icons/*.png; do
+  for f in index.html manifest.webmanifest css/*.css data/*.json js/*.js vendor/*/*.js vendor/*/*/*.js vendor/*/*/*.wasm icons/*.png; do
     grep -q "'./$f'" sw.js || { echo "Missing from the offline list in sw.js: $f"; status=1; }
   done
   for f in $(grep -o "'\./[^']*\.[a-z]*'" sw.js | tr -d "'"); do
