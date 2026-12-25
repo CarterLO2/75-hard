@@ -2,7 +2,7 @@ Chicken breast, cooked|Chicken, broilers or fryers, breast, meat only, cooked, r
 Chicken breast, raw|Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw
 Chicken breast, grilled|Chicken, broiler or fryers, breast, skinless, boneless, meat only, cooked, grilled
 Chicken thigh, cooked|Chicken, broilers or fryers, thigh, meat only, cooked, roasted
-Chicken wing with skin, cooked|Chicken, broilers or fryers, wing, meat and skin, cooked, roasted
+Chicken wing with skin, fried|Chicken, broilers or fryers, wing, meat and skin, cooked, fried, flour
 Rotisserie chicken breast|Chicken, broilers or fryers, rotisserie, original seasoning, breast, meat only, cooked
 Turkey breast, cooked|Turkey, whole, breast, meat only, cooked, roasted
 Ground turkey, cooked|Turkey, Ground, cooked
@@ -113,3 +113,80 @@ Dark chocolate|Chocolate, dark, 70-85% cacao solids
 Cheese pizza|Fast Food, Pizza Chain, 14" pizza, cheese topping, regular crust|1 slice
 Pancakes|Pancakes, plain, prepared from recipe
 Vanilla ice cream|Ice creams, vanilla
+Taco, beef, hard shell|Fast foods, taco with beef, cheese and lettuce, hard shell
+Taco, beef, soft|Fast foods, taco with beef, cheese and lettuce, soft
+Taco, chicken, soft|Fast foods, taco with chicken, lettuce and cheese, soft
+Burrito, beef, bean and cheese|Fast foods, burrito, with beans, cheese, and beef
+Cheese quesadilla|Restaurant, Mexican, cheese quesadilla
+Hamburger with bun|Fast foods, hamburger; single, regular patty; with condiments
+Cheeseburger with bun|Fast foods, cheeseburger; single, regular patty, with condiments
+Hot dog, no bun|Frankfurter, beef, heated
+Hamburger or hot dog bun|Rolls, hamburger or hotdog, plain
+Pepperoni pizza|Fast Food, Pizza Chain, 14" pizza, pepperoni topping, regular crust|1 slice
+Chicken tenders|Fast foods, chicken tenders
+Chicken sandwich, crispy|Fast Foods, crispy chicken filet sandwich, with lettuce and mayonnaise
+Roast beef sandwich|Fast foods, roast beef sandwich, plain
+Macaroni and cheese|Macaroni and cheese, box mix with cheese sauce, prepared
+Spaghetti and meatballs|Restaurant, family style, spaghetti and meatballs
+Spaghetti with meat sauce|Restaurant, Italian, spaghetti with meat sauce
+Lasagna with meat|Restaurant, Italian, lasagna with meat
+Fried rice|Restaurant, Chinese, fried rice, without meat
+Chili with beans|Chili with beans, canned
+Refried beans|Refried beans, canned, traditional style
+Coleslaw|Fast foods, coleslaw
+Potato salad|Potato salad, home-prepared
+Tuna salad|Fish, tuna salad
+Hash browns|Potatoes, hash brown, home-prepared
+Breakfast sausage|Pork sausage, link/patty, cooked, pan-fried
+Turkey sausage|Sausage, turkey, fresh, cooked
+Italian sausage|Sausage, Italian, pork, mild, cooked, pan-fried
+Ground chicken, cooked|Chicken, ground, crumbles, cooked, pan-browned
+Ground beef 95/5, cooked|Beef, ground, 95% lean meat / 5% fat, patty, cooked, broiled
+Beef jerky|Snacks, beef jerky, chopped and formed
+Whole wheat pasta, cooked|Pasta, whole-wheat, cooked
+Egg noodles, cooked|Noodles, egg, enriched, cooked
+Rice noodles, cooked|Rice noodles, cooked
+Edamame|Edamame, frozen, prepared
+American cheese|Cheese, pasteurized process, American, without added vitamin D|1 slice (3/4 oz)
+Swiss cheese|Cheese, swiss|1 oz
+Provolone cheese|Cheese, provolone|1 slice
+Feta cheese|Cheese, feta|1 oz
+Sour cream|Cream, sour, cultured
+Half and half|Cream, fluid, half and half|1 tbsp
+Heavy cream|Cream, fluid, heavy whipping|1 tbsp
+Jam|Jams and preserves
+Jelly|Jellies
+Mustard|Mustard, prepared, yellow
+Soy sauce|Soy sauce made from soy and wheat (shoyu)
+Barbecue sauce|Sauce, barbecue
+Teriyaki sauce|Sauce, teriyaki, ready-to-serve
+Hot sauce|Sauce, ready-to-serve, pepper or hot
+Sriracha|Sauce, hot chile, sriracha
+Italian dressing|Salad dressing, italian dressing, commercial, regular
+Caesar dressing|Salad dressing, caesar dressing, regular
+Granola|Cereals ready-to-eat, granola, homemade
+Granola bar|Snacks, granola bars, soft, uncoated, plain
+Trail mix|Snacks, trail mix, regular
+Rice cake|Snacks, rice cakes, brown rice, plain, unsalted
+Pretzels|Snacks, pretzels, hard, plain, salted
+English muffin|Muffins, English, plain, enriched, with ca prop (includes sourdough)|1 muffin
+Waffle, frozen|Waffles, plain, frozen, ready -to-heat, toasted|1 waffle
+Croissant|Croissants, butter|1 croissant, medium
+Blueberry muffin|Muffins, blueberry, commercially prepared (Includes mini-muffins)|1 medium
+Glazed doughnut|Doughnuts, yeast-leavened, glazed, unenriched (includes honey buns)|1 doughnut, medium
+Chocolate chip cookie|Cookies, chocolate chip, prepared from recipe, made with butter|1 cookie
+Brownie|Cookies, brownies, commercially prepared|1 square
+Pear|Pears, raw|1 medium
+Kiwi|Kiwifruit, green, raw|1 fruit
+Cherries|Cherries, sweet, raw
+Grapefruit|Grapefruit, raw, pink and red and white, all areas|0.5 medium
+Raisins|Raisins, dark, seedless|1 small box
+Celery|Celery, raw
+Cabbage|Cabbage, raw
+Dill pickle|Pickles, cucumber, dill or kosher dill
+Cola|Beverages, carbonated, cola, regular|1 can or bottle (12
+Diet cola|Beverages, carbonated, low calorie, cola or pepper-type, with aspartame, contains caffeine|1 can
+Tea, unsweetened|Beverages, tea, black, brewed, prepared with tap water|1 cup
+Beer|Alcoholic beverage, beer, regular, all|1 can
+Red wine|Alcoholic beverage, wine, table, red|1 serving
+White wine|Alcoholic beverage, wine, table, white|1 serving

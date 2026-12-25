@@ -5,6 +5,7 @@ import * as F from './food.js';
 import { foodLine, foodSummary } from './food-screens.js';
 import { h, button, header, longDate, shortDate, monthName, timeLabel } from './dom.js';
 import { APP_VERSION } from './version.js';
+import { THEMES } from './themes.js';
 
 const LABELS = {
   workout1: 'Workout 1',
@@ -93,22 +94,34 @@ export function todayScreen({ state, today, now, actions }) {
       progress(number, left === 0),
       h('p', { class: 'left', role: 'status' }, summary)),
     h('main', {}, backupBanner(state, now, actions), foodLine(state, today, actions),
-      h('div', { class: 'tasks' }, L.TASKS.map((task) => (task === 'water' ? waterRow(day, actions) : taskRow(day, task, actions))))),
+      h('div', { class: 'tasks' }, L.TASKS.map((task) => taskLine(day, task, actions)))),
   ];
 }
 
 const progress = (number, done) => h('div', { class: 'progress', 'aria-hidden': 'true' },
   Array.from({ length: L.CHALLENGE_DAYS }, (_, i) => h('i', { class: i + 1 < number || (i + 1 === number && done) ? 'done' : i + 1 === number ? 'now' : '' })));
 
+const taskLine = (day, task, actions) => (task === 'water' ? waterRow(day, actions)
+  : task === 'workout1' ? workoutRow(day, 1, actions) : task === 'workout2' ? workoutRow(day, 2, actions) : taskRow(day, task, actions));
+
+// Tapping where it was done also checks it off. Tapping the same one again undoes it.
+function workoutRow(day, n, actions) {
+  const place = L.workoutPlace(day, n);
+  const choice = (id, label) => h('button', { type: 'button', id: `task-workout${n}-${id}`, 'aria-pressed': String(place === id), 'aria-label': `Workout ${n} done ${id}s`,
+    onclick: () => actions.setWorkout(day.date, n, place === id ? null : id) }, label);
+  return h('div', { class: `task workout ${place ? 'done' : ''}` },
+    h('span', { class: 'box', 'aria-hidden': 'true' }, place ? '✓' : ''),
+    h('span', { class: 'label' }, LABELS[`workout${n}`], h('small', {}, NOTES[`workout${n}`])),
+    h('div', { class: 'where' }, choice('indoor', 'Indoor'), choice('outdoor', 'Outdoor')),
+    n === 2 && L.missingItems(day).includes('outdoor') && day.workout1 && day.workout2 && h('p', { class: 'error rule' }, 'One workout must be outdoors.'));
+}
+
 function taskRow(day, task, actions) {
   const done = day[task];
-  const n = { workout1: 1, workout2: 2 }[task];
   return h('div', { class: `task ${done ? 'done' : ''}` },
     h('button', { type: 'button', class: 'check', id: `task-${task}`, role: 'checkbox', 'aria-checked': String(done), onclick: () => actions.setTask(day.date, task, !done) },
       h('span', { class: 'box', 'aria-hidden': 'true' }, done ? '✓' : ''),
-      h('span', { class: 'label' }, LABELS[task], NOTES[task] && h('small', {}, NOTES[task]))),
-    n && h('button', { type: 'button', class: 'chip', id: `task-outdoor${n}`, 'aria-pressed': String(day[`outdoor${n}`]), 'aria-label': `Workout ${n} was outdoors`,
-      onclick: () => actions.setTask(day.date, `outdoor${n}`, !day[`outdoor${n}`]) }, 'Outdoors'));
+      h('span', { class: 'label' }, LABELS[task], NOTES[task] && h('small', {}, NOTES[task]))));
 }
 
 function waterRow(day, actions) {
@@ -161,7 +174,7 @@ export function lastDayScreen({ state, today, actions }) {
   const day = state.days[today];
   return [
     header(['Day 75 ', h('span', {}, 'of 75')], h('p', {}, 'All done for today')),
-    h('main', {}, h('div', { class: 'tasks' }, L.TASKS.map((t) => (t === 'water' ? waterRow(day, actions) : taskRow(day, t, actions)))),
+    h('main', {}, h('div', { class: 'tasks' }, L.TASKS.map((t) => taskLine(day, t, actions))),
       button('Done', actions.closeLastDay, 'primary')),
   ];
 }
@@ -220,8 +233,8 @@ export function dayDetails(state, date, today) {
       status === 'unconfirmed' && h('p', { class: 'hint' }, 'Settle this day on the Today screen.'),
       h('ul', { class: 'details' }, items.map((t) => {
         const done = L.isTaskDone(day, t);
-        const outdoors = (t === 'workout1' && day.workout1 && day.outdoor1) || (t === 'workout2' && day.workout2 && day.outdoor2);
-        const note = [t === 'water' && `${L.waterTotal(day)} of ${day.waterGoal} oz`, outdoors && 'outdoors', day.late.includes(t) && 'logged late'].filter(Boolean).join(', ');
+        const place = t.startsWith('workout') && L.workoutPlace(day, t.at(-1));
+        const note = [t === 'water' && `${L.waterTotal(day)} of ${day.waterGoal} oz`, place && `${place}s`, day.late.includes(t) && 'logged late'].filter(Boolean).join(', ');
         return h('li', { class: done ? 'done' : '' }, h('span', { 'aria-label': done ? 'Done' : 'Not done', role: 'img' }, done ? '✓' : '–'), h('span', {}, LABELS[t], note && h('small', {}, note)));
       })),
       food,
@@ -231,8 +244,8 @@ export function dayDetails(state, date, today) {
 
 // ---------- Settings ----------
 
-const targetText = ({ calories, protein }) =>
-  [calories !== null && `${calories.toLocaleString()} cal`, protein !== null && `${protein.toLocaleString()} g protein`].filter(Boolean).join(', ') || 'Not set';
+const targetText = (targets) =>
+  F.NUTRIENTS.map((n) => targets[n] !== null && `${targets[n].toLocaleString()} ${n === 'calories' ? 'cal' : `g ${n}`}`).filter(Boolean).join(', ') || 'Not set';
 
 export function settingsScreen({ state, today, now, offlineReady, persisted, actions }) {
   const { waterGoal, cutoffMinutes, lastBackupAt } = state.settings;
@@ -254,6 +267,9 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
           })())),
       h('section', {}, h('h2', {}, 'Food'),
         row('Daily targets', targetText(F.targetsFor(state, today)), button('Change', actions.changeTargets, '', { id: 'change-targets', 'aria-label': 'Change daily targets' }))),
+      h('section', {}, h('h2', {}, 'Colors'),
+        h('div', { class: 'themes' }, Object.entries(THEMES).map(([id, name]) => h('button', { type: 'button', id: `theme-${id}`, 'aria-pressed': String(state.settings.theme === id), onclick: () => actions.setTheme(id) },
+          h('i', { 'data-theme': id, 'aria-hidden': 'true' }), name)))),
       h('section', {}, h('h2', {}, 'Backup'),
         h('p', { class: L.backupDue(state, now) ? 'error' : '' }, lastBackupAt ? `Last backup: ${new Date(lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}` : 'No backup yet'),
         h('div', { class: 'stack' }, button('Export data', actions.exportData, 'primary', { id: 'export' }), button('Import data', actions.importData, '', { id: 'import' })),

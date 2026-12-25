@@ -6,7 +6,9 @@ import { createBackup, parseBackup } from './backup.js';
 import { h, ask, toast, longDate, shortDate, timeLabel } from './dom.js';
 import * as screens from './screens.js';
 import * as F from './food.js';
-import { foodScreen, foodForm, targetsForm } from './food-screens.js';
+import { loadBasics } from './food-search.js';
+import { readMeal } from './meal.js';
+import { foodScreen, foodForm, mealCheck, myFoodsList, targetsForm } from './food-screens.js';
 
 const root = document.getElementById('app');
 
@@ -23,8 +25,8 @@ let month = null; // the month History shows, or null for the current one
 let editingLastDay = false;
 let shownDay = null;
 let foodDate = null; // the day the Food tab shows, or null for today
-let showAllFoods = false;
-let macrosOpen = false;
+let mealText = ''; // typed on the Food tab but not added yet
+const openMeals = new Set();
 let offlineReady = false;
 let persisted = false;
 
@@ -44,7 +46,9 @@ function render() {
   const today = todayKey();
   if (today !== shownDay) { editingLastDay = false; month = null; foodDate = null; }
   shownDay = today;
-  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, showAll: showAllFoods, macrosOpen };
+  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, mealText, openMeals };
+  document.documentElement.dataset.theme = state.settings.theme;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--field').trim();
   const attempt = L.currentAttempt(state);
   if (!attempt) return show(screens.welcomeScreen(view));
   if (attempt.status !== 'completed') editingLastDay = false;
@@ -126,7 +130,7 @@ async function askOunces(title, label, value = '') {
 const chooseAi = (aiApp) => change((s) => ({ ...s, settings: { ...s.settings, aiApp } }));
 
 const actions = {
-  showTab(id) { tab = id; month = null; foodDate = null; showAllFoods = false; editingLastDay = false; render(); goTop(); },
+  showTab(id) { tab = id; month = null; foodDate = null; editingLastDay = false; render(); goTop(); },
   showMonth(value) { month = value; render(); },
   async showDay(date) {
     const choice = await ask({ ...screens.dayDetails(state, date, todayKey()), actions: [{ label: 'Close', kind: 'primary' }, { label: 'Edit food', value: 'food' }] });
@@ -134,16 +138,46 @@ const actions = {
   },
 
   showFoodDay(date) { foodDate = date === todayKey() ? null : date; render(); },
-  toggleAllFoods() { showAllFoods = !showAllFoods; render(); },
-  keepMacrosOpen(open) { macrosOpen = open; },
-  quickAdd(date, id) {
-    const name = state.foods.find((f) => f.id === id)?.name;
-    change((s, today) => F.addSavedFood(s, date, id, { today, now: now() })).then((ok) => ok && toast(`Added ${name}.`));
+  keepMealText(text) { mealText = text; },
+  keepMealOpen(id, open) { if (open) openMeals.add(id); else openMeals.delete(id); },
+
+  // Reads the typed meal with the foods on this phone, then shows it to be checked.
+  async findFoods(date) {
+    if (!mealText.trim()) return document.getElementById('meal-text').focus();
+    document.activeElement?.blur(); // puts the keyboard away
+    const text = mealText;
+    let found;
+    try { found = readMeal(text, await loadBasics(), F.recentFoods(state)); } catch {
+      return toast('The food list couldn’t be opened. Try again, or tap Manual.');
+    }
+    if (!found.length) return toast('Type a food, such as “2 eggs and toast”.');
+    const check = mealCheck(found, async (item) => {
+      const form = foodForm({ state, chooseAi, canSave: false, lookedUp: true, item: item.food ?? { name: item.name }, start: item.food ? undefined : 'search' });
+      return ask({ title: item.food ? 'Change food' : 'Find food', body: form.body, onOpen: form.begin, actions: [
+        { label: 'Done', kind: 'primary', value: () => {
+          const { input } = form.read();
+          return F.entriesFor(F.addEntry(state, date, input, { today: todayKey(), now: now() }), date).at(-1); // checked and tidied
+        } }, cancel, { label: 'Remove from meal', kind: 'danger', value: 'remove' }] });
+    });
+    const foods = await ask({ title: 'Check your meal', body: check.body, onOpen: () => {}, actions: [{ label: 'Add', kind: 'primary', value: check.read }, { label: 'Back' }] });
+    if (!foods) return;
+    if (await change((s, today) => F.addMeal(s, date, foods, { today, now: now() }))) {
+      if (mealText === text) { mealText = ''; render(); }
+      toast(foods.length === 1 ? `Added ${foods[0].name}.` : `Added ${foods.length} foods.`);
+    }
   },
-  async addFood(date, foodId = null) {
+  async showMyFoods(date) {
+    let finish;
+    const picked = await ask({ title: 'My foods', body: myFoodsList(state, (what, id) => finish({ what, id })), onOpen: (f) => { finish = f; }, actions: [{ label: 'Close' }] });
+    if (picked?.what === 'change') return actions.addFood(date, { foodId: picked.id });
+    if (!picked) return;
+    const { name } = state.foods.find((f) => f.id === picked.id);
+    if (await change((s, today) => F.addSavedFood(s, date, picked.id, { today, now: now() }))) toast(`Added ${name}.`);
+  },
+  async addFood(date, { foodId = null, start } = {}) {
     const item = state.foods.find((f) => f.id === foodId);
-    const form = foodForm({ state, item, chooseAi });
-    const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, actions: [
+    const form = foodForm({ state, item, chooseAi, start });
+    const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, onOpen: form.begin, actions: [
       { label: 'Add', kind: 'primary', value: () => {
         const { input, save } = form.read();
         F.addEntry(state, date, input, { today: todayKey(), now: now(), save }); // check it while the form is still open
@@ -153,6 +187,12 @@ const actions = {
       if (await change((s) => F.deleteFood(s, foodId))) toast(`Removed ${item.name}. Days you ate it are unchanged.`);
     } else if (result) {
       change((s, today) => F.addEntry(s, date, result.input, { today, now: now(), save: result.save }));
+    }
+  },
+  async deleteMeal(meal) {
+    const foods = state.entries.filter((e) => e.meal === meal);
+    if (await change((s) => F.deleteEntries(s, foods.map((e) => e.id)))) {
+      toast('Deleted the meal.', { label: 'Undo', run: () => change((s) => F.restoreEntries(s, foods)) });
     }
   },
   async editEntry(id) {
@@ -165,8 +205,8 @@ const actions = {
         return { input, save };
       } }, cancel, { label: 'Delete', kind: 'danger', value: 'delete' }] });
     if (result === 'delete') {
-      if (await change((s) => F.deleteEntry(s, id))) {
-        toast(`Deleted ${entry.name}.`, { label: 'Undo', run: () => change((s) => F.restoreEntry(s, entry)) });
+      if (await change((s) => F.deleteEntries(s, [id]))) {
+        toast(`Deleted ${entry.name}.`, { label: 'Undo', run: () => change((s) => F.restoreEntries(s, [entry])) });
       }
     } else if (result) change((s) => F.updateEntry(s, id, result.input, { now: now(), save: result.save }));
   },
@@ -194,6 +234,8 @@ const actions = {
     change((s, today) => L.changeStart(s, date, today));
   },
 
+  setTheme: (theme) => change((s) => ({ ...s, settings: { ...s.settings, theme } })),
+  setWorkout: (date, number, place) => change((s, today) => L.setWorkout(s, date, number, place, today)),
   setTask: (date, field, value) => change((s, today) => L.setTask(s, date, field, value, today)),
   addWater: (date, oz) => change((s, today) => L.addWater(s, date, oz, today)),
   undoWater: (date) => change((s, today) => L.undoWater(s, date, today)),

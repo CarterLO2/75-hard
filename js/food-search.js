@@ -17,7 +17,7 @@ const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
 const SKIP = new Set(['and', 'with', 'of', 'the', 'a', 'in']);
 const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\p{N}%]+/u).filter((w) => w && !SKIP.has(w));
-const single = (word) => {
+export const singular = (word) => {
   if (word.length < 4 || !word.endsWith('s') || word.endsWith('ss')) return word;
   return word.endsWith('ies') ? `${word.slice(0, -3)}y` : word.endsWith('oes') ? word.slice(0, -2) : word.slice(0, -1);
 };
@@ -39,11 +39,11 @@ export function readBasics({ common, foods }) {
 export function searchBasics(basics, text, limit) {
   const typed = wordsIn(text);
   if (!typed.length || typed.join('').length < 2) return [];
-  const starts = (word, t) => word.startsWith(t) || single(word).startsWith(single(t));
+  const starts = (word, t) => word.startsWith(t) || singular(word).startsWith(singular(t));
   const found = [];
   basics.forEach(({ common, words, food }, order) => {
     if (!typed.every((t) => words.some((w) => starts(w, t)))) return;
-    const exact = typed.filter((t) => words.some((w) => single(w) === single(t))).length;
+    const exact = typed.filter((t) => words.some((w) => singular(w) === singular(t))).length;
     const score = (common ? 0 : 1000) - exact * 100 + (typed.some((t) => starts(words[0], t)) ? 0 : 50) + (common ? 0 : food.name.length);
     found.push({ score, order, food });
   });

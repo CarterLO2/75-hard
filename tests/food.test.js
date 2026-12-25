@@ -52,9 +52,9 @@ test('food: past days can be edited, future days cannot, and day results never c
 test('food: deleting can be undone, in the same place', () => {
   const s = add(add(add(start(), food('A', 1)), food('B', 2)), food('C', 3));
   const removed = s.entries[1];
-  const without = F.deleteEntry(s, removed.id);
+  const without = F.deleteEntries(s, [removed.id]);
   equal(without.entries.map((e) => e.name), ['A', 'C']);
-  equal(F.restoreEntry(without, removed).entries, s.entries);
+  equal(F.restoreEntries(without, [removed]).entries, s.entries);
 });
 test('saved foods: recent first, one per name, with the latest numbers', () => {
   let s = add(add(start(), food('Yogurt', 100), 8), food('Eggs', 140), 9);
@@ -139,4 +139,43 @@ test('a Phase 2 backup still imports', () => {
   equal([state.foods, state.entries], [s.foods, s.entries]);
   file.data.entries = 'x';
   throws(() => parseBackup(JSON.stringify(file)), /damaged/);
+});
+test('meals: foods added together stay together, and can be deleted and restored', () => {
+  let s = add(start(), food('Snack', 50));
+  s = F.addMeal(s, DAY, [food('Eggs', 180), food('Toast', 154)], at(9));
+  s = add(s, food('Coffee', 2));
+  s = F.addMeal(s, DAY, [food('Rice', 205), food('Beans', 227)], at(12));
+  equal(F.groupMeals(s.entries).map((g) => g.map((e) => e.name)), [['Snack'], ['Eggs', 'Toast'], ['Coffee'], ['Rice', 'Beans']]);
+  equal(s.entries.map((e) => e.meal), [null, 1, 1, null, 2, 2]);
+  equal(F.updateEntry(s, 2, food('Egg', 90), at(13)).entries[1].meal, 1, 'editing keeps it in the meal');
+  const meal = s.entries.filter((e) => e.meal === 1);
+  const without = F.deleteEntries(s, meal.map((e) => e.id));
+  equal(without.entries.length, 4);
+  equal(F.restoreEntries(without, meal).entries, s.entries);
+  equal(F.addMeal(start(), DAY, [food('Apple', 95)], at(9)).entries[0].meal, null, 'one food is not a meal');
+  throws(() => F.addMeal(start(), DAY, [food('Eggs', 180), food('', 1)], at(9)), /name/);
+});
+test('targets: carbs and fat are optional and kept', () => {
+  const s = F.setTargets(start(), { calories: 2200, carbs: 220, fat: 70 }, DAY);
+  equal(F.targetsFor(s, DAY), { from: DAY, calories: 2200, protein: null, carbs: 220, fat: 70 });
+  equal(parseBackup(createBackup(s, new Date(2027, 0, 5))).state.settings.targets, s.settings.targets);
+  throws(() => F.setTargets(s, { fat: 0 }, DAY), /fat target/);
+});
+test('a Phase 4 backup still imports, with nothing lost', () => {
+  let s = F.setTargets(start(), { calories: 2200, protein: 180 }, DAY);
+  s = L.setWorkout(add(add(s, food('Eggs', 140, 12)), food('Toast', 80)), DAY, 1, 'outdoor', DAY);
+  const file = JSON.parse(createBackup(s, new Date(2027, 0, 5)));
+  file.schemaVersion = 4;
+  delete file.data.settings.theme;
+  for (const t of file.data.settings.targets) { delete t.carbs; delete t.fat; }
+  for (const e of file.data.entries) delete e.meal;
+  const { state } = parseBackup(JSON.stringify(file));
+  equal([state.days, state.entries, state.foods, state.settings.targets, state.settings.theme], [s.days, s.entries, s.foods, s.settings.targets, 'ember']);
+});
+test('backups with a bad meal, target or color are refused', () => {
+  const s = F.setTargets(F.addMeal(start(), DAY, [food('A', 1), food('B', 2)], at(9)), { fat: 70 }, DAY);
+  const broken = (edit) => { const f = JSON.parse(createBackup(s, new Date(2027, 0, 5))); edit(f.data); return () => parseBackup(JSON.stringify(f)); };
+  throws(broken((d) => { d.entries[0].meal = 'x'; }), /damaged/);
+  throws(broken((d) => { d.settings.targets[0].fat = -1; }), /damaged/);
+  throws(broken((d) => { d.settings.theme = 'toString'; }), /damaged/);
 });

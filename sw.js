@@ -1,7 +1,7 @@
 // Keeps a copy of the app files so it opens offline. Never touches personal data.
 // Raise VERSION here and in js/version.js for every release, or phones will not
 // see the new files.
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const PREFIX = '75-hard-app-';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -19,8 +19,10 @@ const FILES = [
   './js/food-search.js',
   './js/food.js',
   './js/logic.js',
+  './js/meal.js',
   './js/scanner.js',
   './js/screens.js',
+  './js/themes.js',
   './js/version.js',
   './data/basic-foods.json',
   './vendor/zxing-wasm/share.js',

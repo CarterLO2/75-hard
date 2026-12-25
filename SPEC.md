@@ -63,9 +63,9 @@ a force-quit, and an export can be imported into a fresh install.
 
 ## Phase 2: Calories and macros, manual entry
 
-- A Food tab: calories and protein are always visible. Carbs and fat are optional,
-  and their daily totals are collapsed. Today shows a one-line total that opens it.
-- Each person sets their own daily calorie and protein targets. New targets apply
+- A Food tab with the day's calories, protein, carbs and fat at the top. Today shows a
+  one-line total that opens it.
+- Each person sets their own daily targets for any of the four. New targets apply
   from that day on. Past days keep the targets they had.
 - Add, edit and delete food entries in one simple list. Show the running total
   against the target. Only a name and calories are required.
@@ -100,7 +100,23 @@ a force-quit, and an export can be imported into a fresh install.
   there is no key and no cost.
 - Results always fill in the form for review. Nothing is logged automatically.
 
-## Phase 5: Progress photos (not started)
+## Phase 5: Redesign (free only)
+
+- Type a whole meal, such as "2 eggs, toast with butter", and the app finds each food.
+  This happens on the phone, works offline, and uses saved foods first.
+- Every meal is shown to be checked before it is added. Foods or amounts the app isn't
+  sure of are marked, and one it can't find is never guessed or skipped.
+- Foods typed together show as one meal, which can be opened, edited or deleted.
+- Scan, Photo, My foods and Manual are buttons on the Food tab. Number boxes stay closed
+  until they are needed.
+- Each workout is checked off as Indoor or Outdoor. One must be outdoors.
+- Six color choices in Settings, each with light and dark. Ember is the default.
+
+## Undecided: AI photo reading inside the app
+
+- It would cost money for each photo and need a small private server to hold the key.
+
+## Phase 6: Progress photos (not started)
 
 - Store progress photos in the app (resized, kept on the phone, included in export).
 

@@ -29,6 +29,18 @@ export const MIGRATIONS = {
     }
   },
   4: () => {}, // settings.aiApp: loadState fills it in from DEFAULT_SETTINGS
+  5: (db, tx) => { // settings.theme is filled in the same way
+    const settings = tx.objectStore('settings');
+    settings.get('main').onsuccess = ({ target: { result } }) => {
+      if (result?.targets) settings.put({ ...result, targets: result.targets.map((t) => ({ ...t, carbs: null, fat: null })) }, 'main');
+    };
+    tx.objectStore('entries').openCursor().onsuccess = ({ target: { result: cursor } }) => {
+      if (!cursor) return;
+      // Coming straight from version 2, step 3 hasn't added `serving` to this copy yet.
+      cursor.update({ serving: null, ...cursor.value, meal: null });
+      cursor.continue();
+    };
+  },
 };
 
 const STORES = ['settings', 'attempts', 'days', 'foods', 'entries'];

@@ -12,8 +12,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cutoffMinutes: 180, // minutes after midnight: 3:00 AM
   createdAt: null,
   lastBackupAt: null,
-  targets: [], // [{ from: date, calories, protein }], oldest first
+  targets: [], // [{ from: date, calories, protein, carbs, fat }], oldest first
   aiApp: 'claude', // which AI app to open for photos: see ask-ai.js
+  theme: 'ember', // the app's colors: see themes.js
 });
 
 export const TASKS = ['workout1', 'workout2', 'diet', 'water', 'reading', 'photo'];
@@ -229,6 +230,14 @@ export function setTask(state, date, field, value, today) {
   if (!TOGGLES.includes(field)) throw new Error(`Unknown task: ${field}`);
   return editToday(state, date, today, () => ({ [field]: Boolean(value) }));
 }
+
+// Checks off a workout by where it was done: 'indoor', 'outdoor', or null for not done.
+export function setWorkout(state, date, number, place, today) {
+  if (![1, 2].includes(number) || ![null, 'indoor', 'outdoor'].includes(place)) throw new Error('Unknown workout.');
+  return editToday(state, date, today, () => ({ [`workout${number}`]: place !== null, [`outdoor${number}`]: place === 'outdoor' }));
+}
+
+export const workoutPlace = (day, number) => (!day[`workout${number}`] ? null : day[`outdoor${number}`] ? 'outdoor' : 'indoor');
 
 export function addWater(state, date, oz, today) {
   if (!Number.isInteger(oz) || oz < 1 || oz > MAX_WATER_OZ) {

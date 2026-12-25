@@ -3,20 +3,27 @@
 import { TASKS, CHALLENGE_DAYS, daysBetween, isDateKey, isValidCutoff, isValidWaterGoal, MAX_WATER_OZ } from './logic.js';
 import { NUTRIENTS, isValidAmount, isValidName, isValidServing, isValidServings } from './food.js';
 import { isAiApp } from './ask-ai.js';
+import { isTheme } from './themes.js';
 
 export const BACKUP_APP = '75-hard';
 
 // Must match the database version in db.js. When the data shape changes, raise both
 // and add an entry here that upgrades older backup data: { 2: (data) => newData }.
-export const SCHEMA_VERSION = 4;
-const addServing = (list) => (Array.isArray(list) ? list.map((item) => ({ ...item, serving: null })) : list);
+export const SCHEMA_VERSION = 5;
+const addFields = (list, fields) => (Array.isArray(list) ? list.map((item) => ({ ...item, ...fields })) : list);
 const upgrades = {
   // Phase 2 added food and daily targets.
   2: (data) => ({ ...data, settings: { ...data.settings, targets: [] }, foods: [], entries: [] }),
   // Phase 3 added what one serving is.
-  3: (data) => ({ ...data, foods: addServing(data.foods), entries: addServing(data.entries) }),
+  3: (data) => ({ ...data, foods: addFields(data.foods, { serving: null }), entries: addFields(data.entries, { serving: null }) }),
   // Phase 4 added which AI app to use for photos.
   4: (data) => ({ ...data, settings: { ...data.settings, aiApp: 'claude' } }),
+  // Phase 5 added colors, carb and fat targets, and foods grouped as meals.
+  5: (data) => ({
+    ...data,
+    settings: { ...data.settings, theme: 'ember', targets: addFields(data.settings?.targets, { carbs: null, fat: null }) },
+    entries: addFields(data.entries, { meal: null }),
+  }),
 };
 
 export function createBackup(state, now) {
@@ -54,7 +61,7 @@ export function parseBackup(text) {
 function readState({ settings, attempts, days, foods, entries }) {
   if (!isObject(settings) || ![attempts, days, foods, entries].every(Array.isArray)) damaged();
   const { waterGoal, cutoffMinutes, createdAt, lastBackupAt } = settings;
-  if (!isValidWaterGoal(waterGoal) || !isValidCutoff(cutoffMinutes) || !isAiApp(settings.aiApp)) damaged();
+  if (!isValidWaterGoal(waterGoal) || !isValidCutoff(cutoffMinutes) || !isAiApp(settings.aiApp) || !isTheme(settings.theme)) damaged();
   if (![createdAt, lastBackupAt].every((t) => t === null || isTimestamp(t))) damaged();
 
   const cleanDays = {};
@@ -81,11 +88,11 @@ function readState({ settings, attempts, days, foods, entries }) {
   });
 
   return {
-    settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets), aiApp: settings.aiApp },
+    settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets), aiApp: settings.aiApp, theme: settings.theme },
     attempts: cleanAttempts,
     days: cleanDays,
     foods: readFoods(foods, (f) => isTimestamp(f.lastUsedAt), ({ lastUsedAt }) => ({ lastUsedAt })),
-    entries: readFoods(entries, (e) => isDateKey(e.date), ({ date }) => ({ date })),
+    entries: readFoods(entries, (e) => isDateKey(e.date) && (e.meal === null || (Number.isInteger(e.meal) && e.meal > 0)), ({ date, meal }) => ({ date, meal })),
   };
 }
 
@@ -93,8 +100,8 @@ function readTargets(targets) {
   if (!Array.isArray(targets)) damaged();
   return targets.map((t, i) => {
     if (!isObject(t) || !isDateKey(t.from) || (i > 0 && t.from <= targets[i - 1].from)) damaged();
-    for (const n of ['calories', 'protein']) if (t[n] !== null && !isValidAmount(t[n], n)) damaged();
-    return { from: t.from, calories: t.calories, protein: t.protein };
+    for (const n of NUTRIENTS) if (t[n] !== null && !isValidAmount(t[n], n)) damaged();
+    return { from: t.from, calories: t.calories, protein: t.protein, carbs: t.carbs, fat: t.fat };
   });
 }
 

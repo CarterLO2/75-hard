@@ -76,6 +76,20 @@ test('database: upgrading a Phase 2 phone keeps all its food', () => withDb(asyn
   db.close();
 }));
 
+test('database: upgrading a Phase 4 phone keeps its food, targets and checklist', () => withDb(async (name) => {
+  let db = await openDb(name, 4);
+  let s = F.setTargets(sample(), { calories: 2200, protein: 180 }, '2027-01-06');
+  for (const n of ['Eggs', 'Toast']) s = F.addEntry(s, '2027-01-06', { name: n, serving: '1 large', calories: 70, protein: 6, carbs: null, fat: 5, servings: 2 }, { today: '2027-01-06', now: new Date(2027, 0, 6), save: true });
+  const { theme, ...settings } = s.settings;
+  await saveState(db, { ...s,
+    settings: { ...settings, aiApp: 'gemini', targets: settings.targets.map(({ carbs, fat, ...t }) => t) },
+    entries: s.entries.map(({ meal, ...e }) => e) });
+  db.close();
+  db = await openDb(name);
+  equal(await loadState(db), { ...s, settings: { ...s.settings, aiApp: 'gemini' } });
+  db.close();
+}));
+
 test('database: saving only what changed still stores everything', () => withDb(async (name) => {
   const db = await openDb(name);
   const first = sample();
@@ -84,7 +98,7 @@ test('database: saving only what changed still stores everything', () => withDb(
   const second = F.addEntry(first, '2027-01-06', food, { today: '2027-01-06', now: new Date(2027, 0, 6), save: true });
   await saveState(db, second, first);
   equal(await loadState(db), second);
-  const third = F.deleteEntry(second, 1);
+  const third = F.deleteEntries(second, [1]);
   await saveState(db, third, second);
   equal(await loadState(db), third);
   db.close();

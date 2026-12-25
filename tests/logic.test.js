@@ -235,3 +235,20 @@ test('bad backup files are refused', () => {
   throws(broken((c) => { c.data.attempts[1].startDate = START; }), /damaged/);
   throws(broken((c) => { c.data.attempts[0].endDate = null; }), /damaged/);
 });
+test('workouts: choosing where checks it off, and one must be outdoors', () => {
+  const D = '2027-01-04';
+  let s = L.startChallenge(L.emptyState(), D, D);
+  const place = (n) => L.workoutPlace(s.days[D], n);
+  s = L.setWorkout(s, D, 1, 'indoor', D);
+  equal([place(1), place(2)], ['indoor', null]);
+  s = L.setWorkout(s, D, 2, 'indoor', D);
+  equal(L.missingItems(s.days[D]).includes('outdoor'), true);
+  s = L.setWorkout(s, D, 2, 'outdoor', D);
+  equal([place(2), L.missingItems(s.days[D]).includes('outdoor')], ['outdoor', false]);
+  s = L.setWorkout(s, D, 1, 'outdoor', D);
+  equal([place(1), place(2)], ['outdoor', 'outdoor'], 'both can be outdoors');
+  s = L.setWorkout(s, D, 1, null, D);
+  equal([place(1), s.days[D].outdoor1], [null, false]);
+  throws(() => L.setWorkout(s, D, 3, 'indoor', D), /Unknown/);
+  throws(() => L.setWorkout(s, D, 1, 'gym', D), /Unknown/);
+});

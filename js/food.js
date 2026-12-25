@@ -46,14 +46,37 @@ function checkFood(input) {
 }
 
 // ---------- Entries ----------
+//
+// Foods typed in together share a `meal` number, so they can be shown as one meal.
+// It is null for a food added by itself.
 
 export const entriesFor = (state, date) => state.entries.filter((e) => e.date === date);
 
 export function addEntry(state, date, input, { today, now, save = false }) {
   if (!isDateKey(date) || date > today) throw new Error('Food can’t be logged for a future day.');
   const food = checkFood(input);
-  const next = { ...state, entries: [...state.entries, { id: nextId(state.entries), date, ...food }] };
+  const next = { ...state, entries: [...state.entries, { id: nextId(state.entries), date, meal: null, ...food }] };
   return save ? saveFood(next, food, now) : next;
+}
+
+// Logs several foods at once. Two or more become one meal.
+export function addMeal(state, date, inputs, { today, now }) {
+  const meal = inputs.length > 1 ? state.entries.reduce((max, e) => Math.max(max, e.meal ?? 0), 0) + 1 : null;
+  return inputs.reduce((s, input) => {
+    const next = addEntry(s, date, input, { today, now, save: true });
+    return { ...next, entries: [...next.entries.slice(0, -1), { ...next.entries.at(-1), meal }] };
+  }, state);
+}
+
+// The day's entries in order, with each meal's foods together: [[entry], [entry, entry], ...]
+export function groupMeals(entries) {
+  const groups = [];
+  for (const entry of entries) {
+    const group = entry.meal !== null && groups.find((g) => g[0].meal === entry.meal);
+    if (group) group.push(entry);
+    else groups.push([entry]);
+  }
+  return groups;
 }
 
 export function updateEntry(state, id, input, { now, save = false }) {
@@ -63,12 +86,12 @@ export function updateEntry(state, id, input, { now, save = false }) {
   return save ? saveFood(next, food, now) : next;
 }
 
-export const deleteEntry = (state, id) => ({ ...state, entries: state.entries.filter((e) => e.id !== id) });
+export const deleteEntries = (state, ids) => ({ ...state, entries: state.entries.filter((e) => !ids.includes(e.id)) });
 
-// Undo for deleteEntry: puts it back where it was in the list.
-export function restoreEntry(state, entry) {
-  if (state.entries.some((e) => e.id === entry.id)) return state;
-  return { ...state, entries: [...state.entries, entry].sort((a, b) => a.id - b.id) };
+// Undo for deleteEntries: puts them back where they were in the list.
+export function restoreEntries(state, entries) {
+  const missing = entries.filter((entry) => !state.entries.some((e) => e.id === entry.id));
+  return { ...state, entries: [...state.entries, ...missing].sort((a, b) => a.id - b.id) };
 }
 
 // ---------- Saved foods ----------
@@ -117,12 +140,13 @@ export function dayTotals(entries) {
 
 // Targets are kept as a list of changes, so past days keep the one they had.
 export const targetsFor = (state, date) =>
-  state.settings.targets.filter((t) => t.from <= date).at(-1) ?? { calories: null, protein: null };
+  state.settings.targets.filter((t) => t.from <= date).at(-1) ?? { calories: null, protein: null, carbs: null, fat: null };
 
-export function setTargets(state, { calories, protein }, today) {
-  for (const [name, value] of Object.entries({ calories, protein })) {
+export function setTargets(state, { calories = null, protein = null, carbs = null, fat = null }, today) {
+  const values = { calories, protein, carbs, fat };
+  for (const [name, value] of Object.entries(values)) {
     if (value !== null && (!isValidAmount(value, name) || value === 0)) throw new Error(`Enter a ${name} target from 1 to ${LIMITS[name]}, or leave it blank.`);
   }
-  const targets = [...state.settings.targets.filter((t) => t.from < today), { from: today, calories, protein }];
+  const targets = [...state.settings.targets.filter((t) => t.from < today), { from: today, ...values }];
   return { ...state, settings: { ...state.settings, targets } };
 }
