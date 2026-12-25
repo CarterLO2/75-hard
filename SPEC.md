@@ -77,7 +77,24 @@ a force-quit, and an export can be imported into a fresh install.
 - Hitting a calorie target does not automatically check off "Followed diet".
 - Calories burned are not tracked or added to the target.
 
-## Phase 3: Workouts
+## Phase 3: Food search
+
+- Search from the Add food form. Saved foods are still offered first, while typing.
+- Search only when the user submits, not on every keystroke.
+- Basic foods come from a USDA list built into the app, so they work offline.
+- Packaged foods come from Open Food Facts, which is free and needs no API key. Only
+  the search words are sent.
+- Pick a result, choose a serving size or grams, and review the numbers before saving.
+- Missing nutrition values show as blank, never as 0.
+- If offline or the search fails, basic foods and manual entry still work, and nothing
+  typed is lost.
+
+## Phase 4: Food camera (free only)
+
+- Scan a barcode to look up a packaged food.
+- Photo recognition is undecided. It must not need a paid service.
+
+## Phase 5: Workouts
 
 - A Workouts tab with a simple log: type, minutes, indoors or outdoors, notes.
 - Sets, reps and weight for each exercise, showing what was lifted last time.
@@ -85,24 +102,12 @@ a force-quit, and an export can be imported into a fresh install.
 - A 45-minute timer that stays correct after the phone locks. It cannot alert while locked.
 - Details to be planned before building.
 
-## Phase 4: Progress photos
+## Phase 6: Progress photos
 
 - Store progress photos in the app (resized, kept on the phone, included in export).
 
-## Phase 5: Food search
-
-- Start with Open Food Facts, which needs no API key.
-- Search only when the user submits, not on every keystroke.
-- Pick a result, set the serving size, and review the numbers before saving.
-- Missing nutrition values show as blank, never as 0.
-- If offline or the search fails, fall back to manual entry without losing input.
-- USDA FoodData Central is a possible second source. It needs an API key, and a key
-  in a public static site is visible to everyone, so never commit one. If added,
-  each user pastes their own key in Settings and it stays on their phone.
-
 ## Later, only if wanted after real use
 
-- Barcode scanning
 - Weekly summary and charts
 
 ## Not building
