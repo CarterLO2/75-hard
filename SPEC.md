@@ -100,15 +100,7 @@ a force-quit, and an export can be imported into a fresh install.
   there is no key and no cost.
 - Results always fill in the form for review. Nothing is logged automatically.
 
-## Phase 5: Workouts
-
-- A Workouts tab with a simple log: type, minutes, indoors or outdoors, notes.
-- Sets, reps and weight for each exercise, showing what was lifted last time.
-- Saved routines that can be reused.
-- A 45-minute timer that stays correct after the phone locks. It cannot alert while locked.
-- Details to be planned before building.
-
-## Phase 6: Progress photos
+## Phase 5: Progress photos (not started)
 
 - Store progress photos in the app (resized, kept on the phone, included in export).
 
