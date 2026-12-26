@@ -2,13 +2,15 @@
 
 A 75 Hard checklist and food tracker for iPhone that installs to the Home Screen and works offline.
 Everything you log stays on your phone, and there are no accounts. Looking up brands
-sends only the search words or barcode number, to Open Food Facts and the USDA.
+sends only the search words or barcode number, to Open Food Facts and the USDA. If you add
+an AI key, foods that can't be found are sent, as typed, to Google or Anthropic.
 
 **Use it:** open <https://carterlo2.github.io/75-hard/> in Safari, tap Share, then
 Add to Home Screen.
 
 The full plan is in [SPEC.md](SPEC.md). Phases 1 (checklist), 2 (food), 3 (food search),
-4 (food camera), 5 (redesign) and 6 (one search) are built. 7 to 10 are planned.
+4 (food camera), 5 (redesign), 6 (one search) and
+7 (AI estimates) are built. 8 to 10 are planned.
 
 ## Working on it
 
@@ -24,7 +26,8 @@ Plain HTML, CSS and JavaScript with no build step.
 | `js/meal.js` | Turning a typed meal into foods, amounts and macros |
 | `js/themes.js` | Names of the color choices. The colors are in `css/style.css`. |
 | `js/barcode.js`, `js/scanner.js` | Checking barcode numbers, and the camera |
-| `js/ask-ai.js` | The question to copy to an AI app, and reading its answer |
+| `js/ai.js` | AI estimates with your own Gemini or Claude key. Model names are at the top. |
+| `js/ask-ai.js` | The question to copy to an AI app without a key, and reading its answer |
 | `vendor/zxing-wasm/` | Barcode reader, unmodified files from zxing-wasm 3.1.9 (MIT, contains Apache-2.0 zxing-cpp) |
 | `data/basic-foods.json` | Basic foods, built by `tools/make-basic-foods.py` |
 | `js/backup.js` | Backup file format and checks |

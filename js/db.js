@@ -124,7 +124,7 @@ export function loadKeys(db) {
   });
 }
 
-// Stores a key on this phone only, or removes it if `value` is null.
+// Stores a key (or `provider`, the chosen AI) on this phone only, or removes it if `value` is null.
 export function saveKey(db, name, value) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('keys', 'readwrite', { durability: 'strict' });

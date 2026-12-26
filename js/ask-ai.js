@@ -1,5 +1,5 @@
-// Asking an AI app to estimate a meal from a photo. Pure text in, pure text out:
-// this app never contacts an AI. The user copies the question and pastes the answer.
+// Asking an AI app to estimate a meal by copy and paste, from a photo or in words. It needs
+// no key and nothing is sent from here. Estimates with a key are in ai.js.
 
 import { LIMITS, MAX_NAME, MAX_SERVING } from './food.js';
 
@@ -10,11 +10,12 @@ export const AI_APPS = {
 };
 export const isAiApp = (id) => typeof id === 'string' && Object.hasOwn(AI_APPS, id);
 
-export function question(details = '') {
+// With `meal`, what was typed, it asks about that instead of a photo.
+export function question(details = '', meal = '') {
   const known = details.replace(/\s+/g, ' ').trim();
   return [
-    'Estimate the nutrition of the meal in my photo.',
-    'Work out each food and its portion first, using the plate, cutlery or packaging for scale. Include likely cooking oil, butter, sauces and dressing. Then add everything up.',
+    meal ? `Estimate the nutrition of this: ${meal.replace(/\s+/g, ' ').trim()}` : 'Estimate the nutrition of the meal in my photo.',
+    `Work out each food and its portion first${meal ? '' : ', using the plate, cutlery or packaging for scale'}. Include likely cooking oil, butter, sauces and dressing. Then add everything up.`,
     known && `What I know about it: ${known}`,
     'Finish with one code block holding exactly these six lines, for the whole meal. Use one plain number for each amount, not a range. Write unknown if you can’t tell.',
     ['FOOD: short name', 'AMOUNT: portion, such as 2 cups or 450 g', 'CALORIES: number', 'PROTEIN: grams', 'CARBS: grams', 'FAT: grams'].join('\n'),

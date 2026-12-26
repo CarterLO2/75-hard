@@ -9,7 +9,8 @@ import * as F from './food.js';
 import { loadBasics } from './food-search.js';
 import { dropLast, readMeal, useFound, useMine } from './meal.js';
 import { isUsdaKey, lookUpBarcode, searchBrands, testUsdaKey } from './brands.js';
-import { foodScreen, foodForm, mealCheck, myFoodsList, targetsForm } from './food-screens.js';
+import { DEFAULT_PROVIDER, PROVIDERS, aiProblem, estimate, isAiKey, isProvider, testKey } from './ai.js';
+import { askAi, foodScreen, foodForm, mealCheck, myFoodsList, targetsForm } from './food-screens.js';
 
 const root = document.getElementById('app');
 
@@ -21,7 +22,7 @@ const now = () => new Date(Date.now() + clockShift);
 
 let db;
 let state;
-let keys = {}; // API keys. Never put these in `state`, which is what backups hold.
+let keys = {}; // API keys, and `provider`, the AI to use. Never put these in `state`, which is what backups hold.
 let tab = 'today';
 let month = null; // the month History shows, or null for the current one
 let editingLastDay = false;
@@ -48,7 +49,7 @@ function render() {
   const today = todayKey();
   if (today !== shownDay) { editingLastDay = false; month = null; foodDate = null; }
   shownDay = today;
-  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, mealText, openMeals, hasUsdaKey: Boolean(keys.usda) };
+  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, mealText, openMeals, hasUsdaKey: Boolean(keys.usda), aiName: ai() && PROVIDERS[provider()].name };
   document.documentElement.dataset.theme = state.settings.theme;
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--field').trim();
   const attempt = L.currentAttempt(state);
@@ -131,6 +132,10 @@ async function askOunces(title, label, value = '') {
 
 const chooseAi = (aiApp) => change((s) => ({ ...s, settings: { ...s.settings, aiApp } }));
 
+const provider = () => (isProvider(keys.provider) ? keys.provider : DEFAULT_PROVIDER);
+// The AI to use, or null with no key for it.
+const ai = () => keys[provider()] ? { provider: provider(), estimate: (foods) => estimate({ provider: provider(), key: keys[provider()] }, foods) } : null;
+
 const brands = { search: (text) => searchBrands(text, keys.usda), lookUp: (code) => lookUpBarcode(code, keys.usda) };
 
 const actions = {
@@ -156,16 +161,16 @@ const actions = {
     }
     if (!found.length) return toast('Type a food, such as “2 eggs and toast”.');
     const edit = async (item, start = item.food ? undefined : 'search') => {
-      const form = foodForm({ state, chooseAi, brands, canStar: false, lookedUp: true, start,
+      const form = foodForm({ state, chooseAi, brands, ai: ai(), canStar: false, lookedUp: true, start,
         item: start || !item.food ? { name: item.name } : item.food, pick: !start && item.found ? item : undefined });
       const result = await ask({ title: item.food ? 'Change food' : 'Find food', body: form.body, onOpen: form.begin, actions: [
         { label: 'Done', kind: 'primary', value: () => {
           const input = form.read();
           return { ...input, ...F.checkFood(input) };
-        } }, cancel, { label: 'Remove from meal', kind: 'danger', value: 'remove' }] });
-      return result && result !== 'remove' ? { food: { ...result, alias: item.name }, found: null } : result;
+        } }, cancel, { label: 'Estimate with AI', value: 'estimate' }, { label: 'Remove from meal', kind: 'danger', value: 'remove' }] });
+      return result && typeof result === 'object' ? { food: { ...result, alias: item.name }, found: null } : result;
     };
-    const check = mealCheck(found, { edit, searchBrands: brands.search });
+    const check = mealCheck(found, { edit, searchBrands: brands.search, ai: ai(), pasteAi: (text) => askAi(state.settings.aiApp, chooseAi, text) });
     const foods = await ask({ title: 'Check your meal', body: check.body, onOpen: check.begin, actions: [{ label: 'Add', kind: 'primary', value: check.read }, { label: 'Back' }] });
     if (!foods) return;
     if (await change((s, today) => F.addMeal(s, date, foods, { today, now: now() }))) {
@@ -184,7 +189,7 @@ const actions = {
   // Adds one food. foodId opens a remembered one. item and pick start from a suggestion.
   async addFood(date, { foodId = null, start, item = null, pick } = {}) {
     const mine = state.foods.find((f) => f.id === foodId);
-    const form = foodForm({ state, item: item ?? mine, chooseAi, start, brands, pick, lookedUp: Boolean(pick) });
+    const form = foodForm({ state, item: item ?? mine, chooseAi, start, brands, ai: ai(), pick, lookedUp: Boolean(pick) });
     const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, onOpen: form.begin, actions: [
       { label: 'Add', kind: 'primary', value: () => {
         const input = form.read();
@@ -216,7 +221,7 @@ const actions = {
   },
   async editEntry(id) {
     const entry = state.entries.find((e) => e.id === id);
-    const form = foodForm({ state, item: entry, editing: true, chooseAi, brands });
+    const form = foodForm({ state, item: entry, editing: true, chooseAi, brands, ai: ai() });
     const result = await ask({ title: 'Edit food', body: form.body, actions: [
       { label: 'Save', kind: 'primary', value: () => {
         const input = form.read();
@@ -257,6 +262,84 @@ const actions = {
     } catch (err) { return toast(err.message); }
     render();
     toast(key === 'remove' ? 'Key removed.' : 'Key saved.');
+  },
+  // Chooses the AI and its key. A key is tested with one small estimate before it is stored.
+  async changeAi() {
+    const choice = h('select', { id: 'ai-provider' }, Object.entries(PROVIDERS).map(([id, { name }]) => h('option', { value: id }, name)));
+    choice.value = provider();
+    const input = h('input', { type: 'password', id: 'ai-key', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const about = h('p', { class: 'hint' });
+    const link = h('a', { class: 'button', target: '_blank', rel: 'noopener noreferrer' });
+    const result = h('p', { class: 'hint', role: 'status' });
+    const test = h('button', { type: 'button', class: 'button', id: 'ai-test', onclick: () => tryKey() }, 'Test key');
+    const remove = h('button', { type: 'button', class: 'button danger', id: 'ai-remove', onclick: () => store(choice.value, null) }, 'Remove key');
+    let turn = 0;
+    const draw = () => {
+      const { name, about: text, keyUrl } = PROVIDERS[choice.value];
+      turn++;
+      about.textContent = text;
+      link.href = keyUrl;
+      link.textContent = `Get a ${name} key`;
+      input.value = '';
+      input.placeholder = keys[choice.value] ? 'A key is saved' : '';
+      remove.hidden = !keys[choice.value];
+      test.disabled = false;
+      result.textContent = '';
+    };
+    const store = async (name, value) => {
+      try {
+        await saveKey(db, name, value);
+        keys = await loadKeys(db);
+      } catch (err) { result.textContent = err.message; return false; }
+      render();
+      if (value === null) { draw(); result.textContent = 'Key removed.'; }
+      return true;
+    };
+    // The typed key, or the saved one. Throws a message to show.
+    const readKey = () => {
+      const key = input.value.trim() || keys[choice.value];
+      if (!key) throw new Error('Paste your key first.');
+      if (!isAiKey(key)) throw new Error('That doesn’t look like a key. Copy the whole key and paste it again.');
+      return key;
+    };
+    // Resolves to what went wrong, or null if it works.
+    const check = async (id, key) => { try { await testKey({ provider: id, key }); return null; } catch (err) { return err.message; } };
+    const tryKey = async () => {
+      let key;
+      try { key = readKey(); } catch (err) { result.textContent = err.message; return; }
+      const id = choice.value;
+      const mine = ++turn;
+      test.disabled = true;
+      result.textContent = 'Testing…';
+      const problem = await check(id, key);
+      if (mine !== turn) return;
+      test.disabled = false;
+      result.textContent = problem ? aiProblem(problem, id) : 'This key works.';
+    };
+    choice.addEventListener('change', draw);
+    draw();
+    const chosen = await ask({
+      title: 'AI estimates',
+      body: [h('p', {}, 'When a food can’t be found, AI can estimate it. You check every estimate before it’s added.'),
+        h('label', { class: 'field' }, 'AI', choice), about, link,
+        h('label', { class: 'field' }, 'Your key', input),
+        h('p', { class: 'hint' }, 'It stays on this phone and is never put in a backup. Only the foods you type are sent.'),
+        h('div', { class: 'stack' }, test, remove), result],
+      onOpen: () => {},
+      actions: [{ label: 'Save', kind: 'primary', value: () => ({ id: choice.value, key: readKey() }) }, { label: 'Close' }],
+    });
+    if (!chosen) return;
+    const { id, key } = chosen;
+    const { name } = PROVIDERS[id];
+    let problem = null;
+    if (key !== keys[id]) {
+      toast('Checking the key…');
+      problem = await check(id, key);
+      if (problem === 'key') return toast(`${aiProblem('key', id)} It wasn’t saved.`);
+      if (!await store(id, key)) return toast('The key couldn’t be saved. Try again.');
+    }
+    if (!await store('provider', id)) return toast('That choice couldn’t be saved. Try again.');
+    toast(problem ? `Key saved, but it couldn’t be tested. ${aiProblem(problem, id)}` : `Using ${name} for estimates.`);
   },
   async changeTargets() {
     const form = targetsForm(F.targetsFor(state, todayKey()));

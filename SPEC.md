@@ -223,7 +223,7 @@ Goal: the "What did you eat?" box handles nearly everything, with no second sear
   nearest shake it has, both marked to check.
 - "quest bar", "cheerios", "core power" and "celsius" reach the brand search from the main box.
 
-## Phase 7: AI estimates (not started)
+## Phase 7: AI estimates (built, 1.6.0)
 
 - New module `js/ai.js` with one interface and two providers: Gemini (default) and Claude.
   Settings gets a provider choice, a key field for each, a Test key button and a Remove key
@@ -235,8 +235,13 @@ Goal: the "What did you eat?" box handles nearly everything, with no second sear
   and `anthropic-dangerous-direct-browser-access: true`. Use `claude-haiku-5-5`.
 - Keep model names in one constant. Check them and the request formats against current
   official docs before coding.
+  - Checked in December 2026. Google now calls `generateContent` legacy but fully supported.
+    Its JSON settings are `generationConfig.responseFormat.text`. Claude uses
+    `anthropic-version: 2026-10-21` and `output_config.format`. Both allow browser requests.
+  - The chosen provider is kept in the `keys` store, so it is per phone and not in backups.
 - Call AI only for foods the library, basics and brand databases couldn't match confidently,
-  sent together in one request. Also offer "Estimate with AI" on any item. Never call it
+  sent together in one request. By itself, it is asked only about foods with nothing found, or
+  only brands that lack some of the typed words. Other unsure foods get a button. Also offer "Estimate with AI" on any item. Never call it
   while the user is typing.
 - Ask for a JSON list of foods: name, amount, servings, calories, protein, carbs, fat,
   confidence and a short assumption such as "assumes 2 tbsp dressing". Allow null. Treat the

@@ -1,7 +1,7 @@
 // Keeps a copy of the app files so it opens offline. Never touches personal data.
 // Raise VERSION here and in js/version.js for every release, or phones will not
 // see the new files.
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const PREFIX = '75-hard-app-';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -9,6 +9,7 @@ const FILES = [
   './index.html',
   './manifest.webmanifest',
   './css/style.css',
+  './js/ai.js',
   './js/app.js',
   './js/ask-ai.js',
   './js/backup.js',

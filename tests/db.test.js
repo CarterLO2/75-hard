@@ -138,13 +138,15 @@ test('keys: stored apart from the data, never in a backup, and untouched by a re
   const db = await openDb(name);
   await saveState(db, sample());
   await saveKey(db, 'usda', 'TEST-KEY-NOT-REAL');
+  await saveKey(db, 'gemini', 'TEST-KEY-AI');
+  await saveKey(db, 'provider', 'gemini');
   const state = await loadState(db);
   const text = createBackup(state, new Date(2027, 0, 7));
   equal([JSON.stringify(state).includes('TEST-KEY'), text.includes('TEST-KEY')], [false, false]);
   await saveState(db, parseBackup(text).state);
   await saveState(db, L.emptyState(), parseBackup(text).state);
-  equal(await loadKeys(db), { usda: 'TEST-KEY-NOT-REAL' });
+  equal(await loadKeys(db), { gemini: 'TEST-KEY-AI', provider: 'gemini', usda: 'TEST-KEY-NOT-REAL' });
   await saveKey(db, 'usda', null);
-  equal(await loadKeys(db), {});
+  equal(await loadKeys(db), { gemini: 'TEST-KEY-AI', provider: 'gemini' });
   db.close();
 }));

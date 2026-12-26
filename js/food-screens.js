@@ -3,6 +3,7 @@
 import * as L from './logic.js';
 import * as F from './food.js';
 import * as S from './food-search.js';
+import { aiProblem, isNamed } from './ai.js';
 import { problemText } from './brands.js';
 import { splitMeal, useFound as measured } from './meal.js';
 import { AI_APPS, question, readAnswer } from './ask-ai.js';
@@ -178,10 +179,15 @@ const SHOWN_BRANDS = 3;
 // edit(item, start) resolves to { food } corrected, 'remove', or null for no change.
 // searchBrands(text) resolves to { results, problems }.
 //
+// ai: { provider, estimate(foods) }, or null with no key. pasteAi(text) resolves to a food
+// from the copy and paste steps, or null.
+//
 // An item goes through these steps until it has a food: this phone (already done by
-// readMeal), then brands. Phase 7 adds the next step, an AI estimate, after `brands`.
-export function mealCheck(found, { edit, searchBrands }) {
-  let items = found.map((item, key) => ({ ...item, key, brands: null }));
+// readMeal), then brands, then an AI estimate. Everything the AI is needed for goes in one
+// request. `item.ai` is null, 'asking', or the estimate that `item.food` came from.
+export function mealCheck(found, { edit, searchBrands, ai, pasteAi }) {
+  let items = found.map((item, key) => ({ ...item, key, brands: null, ai: null }));
+  const status = h('p', { class: 'hint', role: 'status' });
   const list = h('ul', { class: 'foods' });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
   const update = (key, changes) => { items = items.map((i) => (i.key === key ? { ...i, ...changes } : i)); draw(); };
@@ -191,20 +197,52 @@ export function mealCheck(found, { edit, searchBrands }) {
     const brands = await searchBrands(item.name);
     if (items.find((i) => i.key === item.key)?.brands === 'searching') update(item.key, { brands });
   };
+  const estimate = async (wanted) => {
+    if (!wanted.length) return;
+    if (!ai) {
+      const [item] = wanted;
+      const food = await pasteAi(item.typed);
+      if (food) update(item.key, estimated(item, { food: { ...food, source: 'ai', barcode: null }, confidence: null, assumption: '', odd: false }));
+      return;
+    }
+    status.textContent = '';
+    for (const item of wanted) update(item.key, { ai: 'asking' });
+    let answers = [];
+    let problem = null;
+    try { answers = await ai.estimate(wanted.map((i) => i.typed)); } catch (err) { problem = err.message; }
+    wanted.forEach((item, i) => {
+      if (items.find((now) => now.key === item.key)?.ai !== 'asking') return; // changed by hand meanwhile
+      if (!answers[i]) problem ??= 'empty';
+      update(item.key, answers[i] ? estimated(item, answers[i]) : { ai: item.ai });
+    });
+    if (problem) status.textContent = `${aiProblem(problem, ai.provider)} You can still search or enter it yourself.`;
+    clearError();
+  };
+  // What was typed becomes a name for it, so the same food is found without AI next time.
+  const estimated = (item, answer) => ({ food: { ...answer.food, alias: item.name }, found: null, sure: true, confident: true, atLeast: false, ai: answer,
+    // Loosely matching brands only get in the way of an estimate.
+    brands: item.brands?.results ? { problems: [], results: item.brands.results.filter((r) => isNamed(item.name, r)) } : null });
+
   const choose = (item, result) => {
     const used = measured(item.part, result);
     // They picked the product, so only an amount that couldn't be worked out needs a check.
-    update(item.key, { ...used, sure: used.sure || !(item.part.unit || item.part.size), atLeast: false, brands: null });
+    update(item.key, { ...used, sure: used.sure || !(item.part.unit || item.part.size), atLeast: false, brands: null, ai: null });
     clearError();
   };
 
   const note = (item) => {
     if (item.atLeast) return `Check this one. At least this many calories: ${F.NUTRIENTS.filter((n) => item.food[n] === null).join(' and ')} not given`;
     if (item.food) return !item.sure && 'Check this one';
+    if (item.ai === 'asking') return 'Estimating with AI…';
     if (item.brands === 'searching') return 'Searching brands…';
     if (item.brands?.results.length) return 'Choose a match below, or tap here to search or enter it.';
     return 'Not found. Tap to search or enter it.';
   };
+  const aiNote = ({ ai: answer }) => (answer === 'asking' ? h('small', {}, 'Estimating with AI…') : answer && [
+    h('small', { class: 'check-this' }, ['AI estimate', answer.confidence === 'low' && 'not very sure'].filter(Boolean).join(', ')),
+    answer.assumption && h('small', {}, answer.assumption),
+    answer.odd && h('small', { class: 'check-this' }, 'Check this one. Its calories don’t match its protein, carbs and fat.')]);
+  const aiButton = (item) => !item.confident && item.ai !== 'asking' && item.brands !== 'searching' && button('Estimate with AI', () => estimate([item]));
   const brandRows = (item) => {
     const { brands } = item;
     if (brands === 'searching') return item.food && h('p', { class: 'hint' }, 'Searching brands…');
@@ -217,10 +255,10 @@ export function mealCheck(found, { edit, searchBrands }) {
   };
   function draw() {
     list.replaceChildren(...items.map((item) => {
-      const extra = [brandRows(item)].flat(2).filter(Boolean);
+      const extra = [brandRows(item), aiButton(item)].flat(2).filter(Boolean);
       return h('li', { class: 'checking' },
         h('button', { type: 'button', class: 'food', onclick: () => change(item) },
-          item.food ? h('span', {}, item.food.name, h('small', {}, amountLabel(item.food) || '1 serving'), note(item) && h('small', { class: 'check-this' }, note(item)))
+          item.food ? h('span', {}, item.food.name, h('small', {}, amountLabel(item.food) || '1 serving'), note(item) && h('small', { class: 'check-this' }, note(item)), aiNote(item))
             : h('span', { class: 'not-found' }, item.typed, h('small', {}, note(item))),
           h('b', {}, item.food ? `${item.atLeast ? 'at least ' : ''}${whole(F.amountOf(item.food, 'calories'))} cal ›` : '›')),
         extra.length > 0 && h('div', { class: 'matches' }, item.food && item.brands?.results?.length > 0 && h('p', { class: 'hint' }, 'Or did you mean a brand?'), extra));
@@ -233,16 +271,23 @@ export function mealCheck(found, { edit, searchBrands }) {
   const change = async (item, start) => {
     const result = await edit(item, start);
     if (!result) return;
+    if (result === 'estimate') return estimate([item]);
     const at = items.findIndex((i) => i.key === item.key);
     if (result === 'remove') { items = items.filter((i) => i.key !== item.key); draw(); }
-    else update(item.key, { ...result, sure: true, confident: true, atLeast: false, brands: null });
+    else update(item.key, { ...result, sure: true, confident: true, atLeast: false, brands: null, ai: null });
     clearError();
     list.querySelectorAll('.food')[Math.min(at, items.length - 1)]?.focus();
   };
   draw();
   return {
-    body: [h('p', { class: 'hint' }, 'Tap a food to change it.'), list, total],
-    begin: () => { items.filter((i) => !i.confident && i.name).slice(0, AUTO_SEARCHES).forEach(lookUp); },
+    body: [h('p', { class: 'hint' }, 'Tap a food to change it.'), list, status, total],
+    // AI is asked by itself only for foods with nothing found, or only brands that don't have
+    // every typed word. A food that was found but needs a check keeps its numbers.
+    begin: async () => {
+      await Promise.all(items.filter((i) => !i.confident && i.name).slice(0, AUTO_SEARCHES).map(lookUp));
+      const offline = items.some((i) => i.brands?.problems?.some(([, reason]) => reason === 'offline'));
+      if (ai && !offline && list.isConnected) estimate(items.filter((i) => !i.food && !i.ai && !i.brands?.results?.some?.((r) => isNamed(i.name, r))));
+    },
     read: () => {
       if (!items.length) throw new Error('Nothing left to add.');
       const missing = items.find((i) => !i.food);
@@ -279,8 +324,8 @@ export function foodSummary(state, date) {
 // start: 'scan' or 'photo' opens that first, and 'search' looks up the name right away.
 // lookedUp: the item's numbers came from a lookup, so they go if the name changes.
 // pick: { found, usual }, a search result to start from, and the serving worked out for it.
-// brands: { search(text), lookUp(code) }, the online databases.
-export function foodForm({ state, item, editing, chooseAi, start, brands, pick, canStar = true, ...options }) {
+// brands: { search(text), lookUp(code) }, the online databases. ai: as in mealCheck.
+export function foodForm({ state, item, editing, chooseAi, start, brands, ai, pick, canStar = true, ...options }) {
   const text = (value) => (value === null || value === undefined ? '' : String(value));
   const number = (id, label) => h('label', { class: 'field' }, label,
     h('input', { type: 'text', inputmode: 'decimal', id: `form-${id}`, autocomplete: 'off', value: text(item?.[id]) }));
@@ -427,10 +472,33 @@ export function foodForm({ state, item, editing, chooseAi, start, brands, pick, 
     matches.replaceChildren(...(onPhone.length ? group('On this phone', ...onPhone.map(result(query))) : []), h('h3', {}, 'Brands'), status);
     const { results, problems } = await online;
     if (turn !== searches) return;
+    const guess = button('Estimate with AI', () => estimateTyped(query, guess));
     status.replaceChildren(...results.map((found) => result(query)({ found })),
       ...(!results.length && !problems.length ? [note('No brands found. Try the brand name, or enter it yourself below.')] : []),
-      ...(problems.length ? [note(problemText(problems))] : []));
+      ...(problems.length ? [note(problemText(problems))] : []), guess);
     searchButton.disabled = false;
+  };
+  const useEstimate = (food, message, words) => {
+    useSaved({ ...food, source: 'ai' });
+    lookedUp = true;
+    alias = words;
+    amount.replaceChildren(note(message));
+  };
+  const estimateTyped = async (query, guess) => {
+    if (!ai) {
+      const food = await askAi(state.settings.aiApp, chooseAi, query);
+      if (food) useEstimate(food, 'AI estimate. Change anything that looks wrong.', query);
+      return;
+    }
+    const turn = searches;
+    guess.disabled = true;
+    guess.textContent = 'Estimating…';
+    let problem = 'empty';
+    let answer = null;
+    try { [answer] = await ai.estimate([query]); } catch (err) { problem = err.message; }
+    if (turn !== searches) return;
+    if (answer) return useEstimate(answer.food, `AI estimate${answer.assumption ? ` (${answer.assumption})` : ''}. ${answer.odd ? 'Its calories don’t match its protein, carbs and fat. ' : ''}Change anything that looks wrong.`, query);
+    guess.replaceWith(note(aiProblem(problem, ai.provider)));
   };
   // The camera button: finds the exact product from its barcode.
   const scan = async () => {
@@ -506,9 +574,9 @@ export function foodForm({ state, item, editing, chooseAi, start, brands, pick, 
   };
 }
 
-// Walks through asking an AI app about a photo. Resolves to the food from the pasted
+// Walks through asking an AI app about a photo, or about `meal` if it was typed. Resolves to the food from the pasted
 // answer, or null. Safe to close and reopen part way: any copied answer still works.
-function askAi(current, chooseAi) {
+export function askAi(current, chooseAi, meal = '') {
   const app = h('select', { id: 'ai-app' }, Object.entries(AI_APPS).map(([id, { name }]) => h('option', { value: id }, name)));
   app.value = current;
   const details = h('input', { type: 'text', id: 'ai-details', autocomplete: 'off', maxlength: 300, placeholder: 'About 2 cups, cooked in butter' });
@@ -520,13 +588,13 @@ function askAi(current, chooseAi) {
     const { name, url } = AI_APPS[app.value];
     open.href = url;
     open.textContent = `Open ${name}`;
-    say.textContent = `In ${name}, add your photo, paste the question and send it. Then copy the whole answer.`;
+    say.textContent = `In ${name}, ${meal ? '' : 'add your photo, '}paste the question and send it. Then copy the whole answer.`;
   };
   app.addEventListener('change', () => { showApp(); chooseAi(app.value); });
   showApp();
 
   const copy = async () => {
-    const text = question(details.value);
+    const text = question(details.value, meal);
     try {
       await navigator.clipboard.writeText(text);
       copied.textContent = 'Copied.';
@@ -539,12 +607,12 @@ function askAi(current, chooseAi) {
   };
   const step = (title, ...content) => h('li', {}, h('h3', {}, title), content);
   return ask({
-    title: 'Ask an AI about a photo',
-    body: h('ol', { class: 'ask-steps' },
-      step('1. Copy the question', h('label', { class: 'field' }, 'Anything it can’t see (optional)', details), button('Copy question', copy, '', { id: 'ai-copy' }), copied),
-      step('2. Ask with your photo', h('label', { class: 'field' }, 'AI app', app), open, say,
-        h('p', { class: 'hint' }, 'Your photo goes to that company under your own account. This app never sees or sends it.')),
-      step('3. Paste the answer', button('Paste answer', paste, '', { id: 'ai-paste' }), h('label', { class: 'field' }, 'Answer', answer))),
+    title: meal ? 'Ask an AI' : 'Ask an AI about a photo',
+    body: [meal && h('p', { class: 'hint' }, 'To skip these steps, add an AI key in Settings.'), h('ol', { class: 'ask-steps' },
+      step('1. Copy the question', h('label', { class: 'field' }, meal ? 'Anything else it should know (optional)' : 'Anything it can’t see (optional)', details), button('Copy question', copy, '', { id: 'ai-copy' }), copied),
+      step(meal ? '2. Ask' : '2. Ask with your photo', h('label', { class: 'field' }, 'AI app', app), open, say,
+        h('p', { class: 'hint' }, meal ? 'It goes to that company under your own account.' : 'Your photo goes to that company under your own account. This app never sees or sends it.')),
+      step('3. Paste the answer', button('Paste answer', paste, '', { id: 'ai-paste' }), h('label', { class: 'field' }, 'Answer', answer)))],
     actions: [{ label: 'Use answer', kind: 'primary', value: () => {
       if (!answer.value.trim()) throw new Error('Paste the AI’s answer first.');
       return readAnswer(answer.value);
