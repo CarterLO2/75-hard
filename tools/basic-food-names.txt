@@ -190,3 +190,18 @@ Tea, unsweetened|Beverages, tea, black, brewed, prepared with tap water|1 cup
 Beer|Alcoholic beverage, beer, regular, all|1 can
 Red wine|Alcoholic beverage, wine, table, red|1 serving
 White wine|Alcoholic beverage, wine, table, white|1 serving
+Chicken nuggets|Chicken, nuggets, dark and white meat, precooked, frozen, not reheated|1 piece
+Ramen noodles, dry|Soup, ramen noodle, any flavor, dry|1 package
+Turkey sub|Fast foods, submarine sandwich, turkey breast on white bread with lettuce and tomato|6 inch sub
+Ham sub|Fast foods, submarine sandwich, ham on white bread with lettuce and tomato|6 inch sub
+Tuna sub|Fast foods, submarine sandwich, tuna on white bread with lettuce and tomato|6 inch sub
+Meatball sub|Fast foods, submarine sandwich, meatball marinara on white bread|6 inch sub
+Steak and cheese sub|Fast foods, submarine sandwich, steak and cheese on white bread with cheese, lettuce and tomato|6 inch sub
+Cold cut sub|Fast foods, submarine sandwich, cold cut on white bread with lettuce and tomato|6 inch sub
+BLT sub|Fast foods, submarine sandwich, bacon, lettuce, and tomato on white bread|6 inch sub
+Fish sandwich|Fast foods, fish sandwich, with tartar sauce|1 sandwich
+SlimFast high protein shake|Beverages, SLIMFAST, Meal replacement,  High Protein Shake, Ready-To-Drink, 3-2-1 plan|1 bottle
+Vanilla milkshake|Milk shakes, thick vanilla|1 container
+Chocolate milkshake|Milk shakes, thick chocolate|1 container
+Egg roll|Restaurant, Chinese, egg rolls, assorted|1 piece
+Chicken noodle soup|Soup, chicken noodle, canned, prepared with equal volume water|1 serving 1 cup

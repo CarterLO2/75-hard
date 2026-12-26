@@ -7,7 +7,9 @@ const DAY = '2027-01-04';
 const at = (hour) => ({ today: DAY, now: new Date(2027, 0, 4, hour) });
 const food = (name, calories, protein = null, more = {}) => ({ name, calories, protein, carbs: null, fat: null, servings: 1, ...more });
 const start = () => L.startChallenge(L.emptyState(), DAY, DAY);
-const add = (s, f, hour = 8, save = true) => F.addEntry(s, DAY, f, { ...at(hour), save });
+const add = (s, f, hour = 8) => F.addEntry(s, DAY, f, at(hour));
+const starAll = (s) => ({ ...s, foods: s.foods.map((f) => ({ ...f, starred: true })) }); // what an upgrade does
+const LIBRARY_FIELDS = ['starred', 'source', 'barcode', 'aliases'];
 
 test('food: totals multiply by servings', () => {
   const s = add(add(start(), food('Yogurt', 100, 17, { servings: 1.5 })), food('Bowl', 640, 48));
@@ -71,8 +73,49 @@ test('saved foods: changing or removing one leaves past entries alone', () => {
   s = F.deleteFood(s, s.foods[0].id);
   equal([s.foods.length, s.entries.length], [0, 2]);
 });
-test('saved foods: entries not marked to save are not saved', () => {
-  equal(add(start(), food('One-off', 500), 8, false).foods, []);
+test('library: everything logged is remembered, and only starred foods are in My foods', () => {
+  let s = add(add(start(), food('One-off', 500)), food('Usual', 300), 9);
+  equal([F.recentFoods(s).length, F.myFoods(s)], [2, []]);
+  equal(s.foods[0], { id: 1, name: 'One-off', serving: null, servings: 1, calories: 500, protein: null, carbs: null, fat: null, lastUsedAt: at(8).now.toISOString(), starred: false, source: 'manual', barcode: null, aliases: [] });
+  s = F.setStar(s, 2, true);
+  s = add(s, food('Usual', 310), 10);
+  equal(F.myFoods(s).map((f) => [f.name, f.calories]), [['Usual', 310]], 'logging it again keeps the star');
+  equal(F.myFoods(F.setStar(s, 2, false)), []);
+  equal(Object.keys(s.entries[0]).some((k) => LIBRARY_FIELDS.includes(k)), false, 'entries stay as they were');
+});
+test('library: a correction replaces the numbers, but not past entries', () => {
+  let s = add(start(), food('Core Power', 230, 42, { source: 'off', barcode: '0811620020633' }));
+  s = add(s, food('Core Power', 230, 42));
+  s = F.updateEntry(s, 2, food('Core Power', 240, 42, { source: 'manual' }), at(9));
+  equal(s.foods.map((f) => [f.calories, f.source, f.barcode]), [[240, 'manual', '0811620020633']]);
+  equal(s.entries.map((e) => e.calories), [230, 240]);
+  s = F.updateEntry(s, 1, food('Core Power', 230, 42, { servings: 2 }), at(10));
+  equal(s.foods[0].calories, 240, 'changing only the amount of an older entry does not undo the correction');
+  s = F.updateEntry(s, 1, { ...s.entries[0], starred: true }, at(11));
+  equal([s.foods[0].starred, s.foods[0].calories], [true, 240], 'the star can be changed from an entry');
+});
+test('library: products that share a name are kept apart by barcode', () => {
+  const s = add(add(start(), food('Core Power', 230, 42, { barcode: '0811620020633' })), food('Core Power', 170, 26, { barcode: '0811620021975' }), 9);
+  equal(s.foods.map((f) => f.calories), [230, 170]);
+  equal(add(s, food('Core Power', 175, 26), 10).foods.map((f) => f.calories).sort(), [175, 230], 'without a barcode, the latest one is meant');
+});
+test('library: what was typed is remembered, for one food at a time', () => {
+  let s = add(start(), food('Quest Protein bar', 190, 21, { alias: ' Quest  Bars' }));
+  equal(s.foods[0].aliases, ['quest bars']);
+  s = add(s, food('Quest Protein bar', 190, 21, { alias: 'quest bar' }), 9);
+  equal(s.foods[0].aliases, ['quest bar'], 'the same words are not added twice');
+  s = add(s, food('Quest Hero bar', 180, 18, { alias: 'quest bar' }), 10);
+  equal(s.foods.map((f) => [f.name, f.aliases]), [['Quest Protein bar', []], ['Quest Hero bar', ['quest bar']]]);
+  equal(add(start(), food('Banana', 105, 1, { alias: 'bananas' })).foods[0].aliases, [], 'its own name is not an alias');
+  for (let i = 0; i < 30; i++) s = add(s, food('Quest Hero bar', 180, 18, { alias: `name ${i}` }), 11);
+  equal(s.foods.at(-1).aliases.length, F.MAX_ALIASES);
+});
+test('library: starred foods are offered first, and aliases are searched', () => {
+  let s = add(add(start(), food('Greek yogurt', 100)), food('Frozen yogurt', 200, 3, { alias: 'froyo' }), 9);
+  const names = (q) => F.matchFoods(s, q).map((f) => f.name);
+  equal(names('yoghurt'), ['Frozen yogurt', 'Greek yogurt']);
+  s = F.setStar(s, 1, true);
+  equal([names('yog'), names('froy')], [['Greek yogurt', 'Frozen yogurt'], ['Frozen yogurt']]);
 });
 test('saved foods: typing finds matches by the start of any word', () => {
   const s = add(add(start(), food('Greek yogurt', 100), 8), food('Yogurt drink', 90), 9);
@@ -134,9 +177,9 @@ test('a Phase 2 backup still imports', () => {
   const s = add(start(), food('Yogurt', 100, 17));
   const file = JSON.parse(createBackup(s, new Date(2027, 0, 5)));
   file.schemaVersion = 2;
-  for (const item of [...file.data.foods, ...file.data.entries]) delete item.serving;
+  for (const item of [...file.data.foods, ...file.data.entries]) for (const k of ['serving', ...LIBRARY_FIELDS]) delete item[k];
   const { state } = parseBackup(JSON.stringify(file));
-  equal([state.foods, state.entries], [s.foods, s.entries]);
+  equal([state.foods, state.entries], [starAll(s).foods, s.entries]);
   file.data.entries = 'x';
   throws(() => parseBackup(JSON.stringify(file)), /damaged/);
 });
@@ -169,8 +212,9 @@ test('a Phase 4 backup still imports, with nothing lost', () => {
   delete file.data.settings.theme;
   for (const t of file.data.settings.targets) { delete t.carbs; delete t.fat; }
   for (const e of file.data.entries) delete e.meal;
+  for (const f of file.data.foods) for (const k of LIBRARY_FIELDS) delete f[k];
   const { state } = parseBackup(JSON.stringify(file));
-  equal([state.days, state.entries, state.foods, state.settings.targets, state.settings.theme], [s.days, s.entries, s.foods, s.settings.targets, 'ember']);
+  equal([state.days, state.entries, state.foods, state.settings.targets, state.settings.theme], [s.days, s.entries, starAll(s).foods, s.settings.targets, 'ember']);
 });
 test('backups with a bad meal, target or color are refused', () => {
   const s = F.setTargets(F.addMeal(start(), DAY, [food('A', 1), food('B', 2)], at(9)), { fat: 70 }, DAY);
@@ -178,4 +222,19 @@ test('backups with a bad meal, target or color are refused', () => {
   throws(broken((d) => { d.entries[0].meal = 'x'; }), /damaged/);
   throws(broken((d) => { d.settings.targets[0].fat = -1; }), /damaged/);
   throws(broken((d) => { d.settings.theme = 'toString'; }), /damaged/);
+});
+test('a Phase 5 backup still imports, with every saved food starred', () => {
+  const s = F.addMeal(start(), DAY, [food('Eggs', 180), food('Toast', 154)], at(9));
+  const file = JSON.parse(createBackup(s, new Date(2027, 0, 5)));
+  file.schemaVersion = 5;
+  for (const f of file.data.foods) for (const k of LIBRARY_FIELDS) delete f[k];
+  const { state } = parseBackup(JSON.stringify(file));
+  equal([state.foods, state.entries, F.myFoods(state).length], [starAll(s).foods, s.entries, 2]);
+});
+test('backups keep the library, and refuse damaged ones', () => {
+  const s = F.setStar(add(start(), food('Core Power', 230, 42, { source: 'usda', barcode: '0811620020633', alias: 'fairlife shake' })), 1, true);
+  const text = createBackup(s, new Date(2027, 0, 5));
+  equal(parseBackup(text).state.foods, s.foods);
+  const broken = (edit) => { const f = JSON.parse(text); edit(f.data.foods[0]); return () => parseBackup(JSON.stringify(f)); };
+  for (const edit of [(f) => { f.starred = 1; }, (f) => { f.source = 'web'; }, (f) => { f.barcode = '123'; }, (f) => { f.barcode = 811620020633; }, (f) => { f.aliases = 'x'; }, (f) => { f.aliases = [' x']; }, (f) => { delete f.aliases; }]) throws(broken(edit), /damaged/);
 });

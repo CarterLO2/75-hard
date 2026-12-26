@@ -4,11 +4,14 @@
 // Nutrition values are for one serving. null means "not known" and is never treated as 0.
 
 import { isDateKey } from './logic.js';
+import { keyOf, starts, wordsIn } from './match.js';
 
 export const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat'];
 export const LIMITS = { calories: 20000, protein: 2000, carbs: 2000, fat: 2000, servings: 100 };
 export const MAX_NAME = 80;
 export const MAX_SERVING = 60;
+export const MAX_ALIASES = 20;
+export const SOURCES = ['manual', 'usda', 'off', 'ai'];
 
 const tidyName = (name) => String(name).trim().replace(/\s+/g, ' ');
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -30,7 +33,7 @@ export function parseNumber(text, label) {
   return Number(value.replace(',', '.'));
 }
 
-function checkFood(input) {
+export function checkFood(input) {
   const name = tidyName(input.name);
   if (!name) throw new Error('Enter a name.');
   if (name.length > MAX_NAME) throw new Error(`Keep the name under ${MAX_NAME + 1} characters.`);
@@ -52,18 +55,19 @@ function checkFood(input) {
 
 export const entriesFor = (state, date) => state.entries.filter((e) => e.date === date);
 
-export function addEntry(state, date, input, { today, now, save = false }) {
+// Every logged food is also remembered in the library: see saveFood for what `input` can carry.
+export function addEntry(state, date, input, { today, now }) {
   if (!isDateKey(date) || date > today) throw new Error('Food can’t be logged for a future day.');
   const food = checkFood(input);
   const next = { ...state, entries: [...state.entries, { id: nextId(state.entries), date, meal: null, ...food }] };
-  return save ? saveFood(next, food, now) : next;
+  return saveFood(next, { ...input, ...food }, now);
 }
 
 // Logs several foods at once. Two or more become one meal.
 export function addMeal(state, date, inputs, { today, now }) {
   const meal = inputs.length > 1 ? state.entries.reduce((max, e) => Math.max(max, e.meal ?? 0), 0) + 1 : null;
   return inputs.reduce((s, input) => {
-    const next = addEntry(s, date, input, { today, now, save: true });
+    const next = addEntry(s, date, input, { today, now });
     return { ...next, entries: [...next.entries.slice(0, -1), { ...next.entries.at(-1), meal }] };
   }, state);
 }
@@ -79,11 +83,15 @@ export function groupMeals(entries) {
   return groups;
 }
 
-export function updateEntry(state, id, input, { now, save = false }) {
-  if (!state.entries.some((e) => e.id === id)) throw new Error('That entry no longer exists.');
+// Changed numbers replace the ones in the library. Changing only how much was eaten doesn't.
+export function updateEntry(state, id, input, { now }) {
+  const old = state.entries.find((e) => e.id === id);
+  if (!old) throw new Error('That entry no longer exists.');
   const food = checkFood(input);
   const next = { ...state, entries: state.entries.map((e) => (e.id === id ? { ...e, ...food } : e)) };
-  return save ? saveFood(next, food, now) : next;
+  if (['name', 'serving', ...NUTRIENTS].some((field) => food[field] !== old[field])) return saveFood(next, { ...input, ...food }, now);
+  const known = findSaved(state, food);
+  return known && input.starred !== undefined ? setStar(next, known.id, input.starred) : known || !input.starred ? next : saveFood(next, { ...input, ...food }, now);
 }
 
 export const deleteEntries = (state, ids) => ({ ...state, entries: state.entries.filter((e) => !ids.includes(e.id)) });
@@ -94,32 +102,60 @@ export function restoreEntries(state, entries) {
   return { ...state, entries: [...state.entries, ...missing].sort((a, b) => a.id - b.id) };
 }
 
-// ---------- Saved foods ----------
+// ---------- The food library ----------
+//
+// `foods` remembers everything logged, so it can be found again offline. "My foods" is
+// the ones with a star. Each also has where its numbers came from (`source`), its
+// `barcode` or null, and `aliases`: what was typed when it was chosen.
 
-// One saved food per name. Saving again updates its numbers and moves it to the front.
-export function saveFood(state, food, now) {
-  const existing = state.foods.find((f) => sameName(f.name, food.name));
-  const saved = { ...food, id: existing?.id ?? nextId(state.foods), lastUsedAt: now.toISOString() };
-  return { ...state, foods: [...state.foods.filter((f) => f !== existing), saved] };
+// The remembered food that `food` would update: the same barcode, or else the same name.
+// Two products can share a name, so ones with different barcodes are kept apart.
+export function findSaved(state, food) {
+  const byCode = food.barcode && state.foods.find((f) => f.barcode === food.barcode);
+  return byCode || recentFoods(state).find((f) => sameName(f.name, food.name) && !(f.barcode && food.barcode));
 }
+
+// Remembers a food, with the latest numbers. Optional: source, barcode, starred, and
+// alias, the words that led to it. An alias belongs to the food it was last used for.
+export function saveFood(state, input, now) {
+  const existing = findSaved(state, input);
+  const food = checkFood(input);
+  const alias = isValidName(tidyName(input.alias ?? '')) ? tidyName(input.alias).toLowerCase() : null;
+  const key = alias && keyOf(alias);
+  const without = (f) => (key && f.aliases.some((a) => keyOf(a) === key) ? { ...f, aliases: f.aliases.filter((a) => keyOf(a) !== key) } : f);
+  const kept = existing ? without(existing).aliases : [];
+  const saved = {
+    ...food, id: existing?.id ?? nextId(state.foods), lastUsedAt: now.toISOString(),
+    starred: input.starred ?? existing?.starred ?? false,
+    source: input.source ?? existing?.source ?? 'manual',
+    barcode: input.barcode ?? existing?.barcode ?? null,
+    aliases: (key && key !== keyOf(food.name) ? [...kept, alias] : kept).slice(-MAX_ALIASES),
+  };
+  return { ...state, foods: [...state.foods.filter((f) => f !== existing).map(without), saved] };
+}
+
+export const setStar = (state, id, starred) => ({ ...state, foods: state.foods.map((f) => (f.id === id ? { ...f, starred } : f)) });
 
 // One tap: logs the food again with the amount used last time.
 export function addSavedFood(state, date, foodId, { today, now }) {
   const food = state.foods.find((f) => f.id === foodId);
   if (!food) throw new Error('That food is no longer saved.');
-  return addEntry(state, date, food, { today, now, save: true });
+  return addEntry(state, date, food, { today, now });
 }
 
 export const deleteFood = (state, id) => ({ ...state, foods: state.foods.filter((f) => f.id !== id) });
 
 export const recentFoods = (state) =>
   [...state.foods].sort((a, b) => (a.lastUsedAt < b.lastUsedAt ? 1 : a.lastUsedAt > b.lastUsedAt ? -1 : b.id - a.id));
+export const myFoods = (state) => recentFoods(state).filter((f) => f.starred);
 
-// Foods whose name has a word starting with what was typed, most recent first.
+// Remembered foods where every typed word starts a word in the name, or in one alias.
+// Starred ones come first, then the most recent.
 export function matchFoods(state, text, limit = 4) {
-  const query = tidyName(text).toLowerCase();
-  if (!query) return [];
-  return recentFoods(state).filter((f) => ` ${f.name.toLowerCase()}`.includes(` ${query}`)).slice(0, limit);
+  const typed = wordsIn(text);
+  if (!typed.length) return [];
+  const matches = (name) => { const words = wordsIn(name); return typed.every((t) => words.some((w) => starts(w, t))); };
+  return recentFoods(state).filter((f) => matches(f.name) || f.aliases.some(matches)).sort((a, b) => b.starred - a.starred).slice(0, limit);
 }
 
 // ---------- Totals and targets ----------

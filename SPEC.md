@@ -139,7 +139,7 @@ a force-quit, and an export can be imported into a fresh install.
 - Each workout is checked off as Indoor or Outdoor. One must be outdoors.
 - Six color choices in Settings, each with light and dark. Ember is the default.
 
-## Phase 6: One search that finds things
+## Phase 6: One search that finds things (built, 1.5.0)
 
 Goal: the "What did you eat?" box handles nearly everything, with no second search needed.
 
@@ -167,7 +167,8 @@ Goal: the "What did you eat?" box handles nearly everything, with no second sear
   Food Facts allows about 10 searches a minute and blocks search-as-you-type. Results are
   cached for the session.
 - When a typed food has no confident local match, Find foods checks the brand databases
-  automatically and shows candidates on the check screen.
+  automatically and shows candidates on the check screen. Only the first 4 such foods in a
+  meal are searched by themselves, to stay under the limit. The rest get a Search brands button.
 
 ### C. Typo tolerance
 
@@ -195,6 +196,11 @@ Goal: the "What did you eat?" box handles nearly everything, with no second sear
 - Open Food Facts, plus USDA FoodData Central search
   (`https://api.nal.usda.gov/fdc/v1/foods/search`, dataType Branded). `DEMO_KEY` by default,
   with an optional free key in Settings for higher limits.
+  - Checked against the live service in December 2026: browsers may not send it an
+    `X-Api-Key` header, so the key goes in an `Authorization: Basic` header instead, which
+    also keeps it out of the URL. `DEMO_KEY` allowed only 10 requests before a 429.
+  - Some serving units are mistakes ("MG" on a candy bar). Only grams and milliliters are
+    used, and anything else falls back to 100 g.
 - Both are asked at once. If one fails, the other's results still show.
 - Duplicates merge in this order:
   1. Same barcode, after normalizing with `js/barcode.js` and leading zeros: one product.
@@ -212,7 +218,9 @@ Goal: the "What did you eat?" box handles nearly everything, with no second sear
   marked to check.
 - "caesar salad" is not caesar dressing. A dish never matches a dressing, sauce or seasoning.
 - "jasmine rice 1 cup", "ramen", "sushi", "turkey sandwich" and "protein shake" find sensible
-  matches where the USDA data has them. Numbers are never invented.
+  matches where the USDA data has them. Numbers are never invented. It has no sushi, so that
+  goes to the brand search. Jasmine rice uses plain white rice and "protein shake" uses the
+  nearest shake it has, both marked to check.
 - "quest bar", "cheerios", "core power" and "celsius" reach the brand search from the main box.
 
 ## Phase 7: AI estimates (not started)

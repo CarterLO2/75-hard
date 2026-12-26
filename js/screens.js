@@ -247,7 +247,7 @@ export function dayDetails(state, date, today) {
 const targetText = (targets) =>
   F.NUTRIENTS.map((n) => targets[n] !== null && `${targets[n].toLocaleString()} ${n === 'calories' ? 'cal' : `g ${n}`}`).filter(Boolean).join(', ') || 'Not set';
 
-export function settingsScreen({ state, today, now, offlineReady, persisted, actions }) {
+export function settingsScreen({ state, today, now, offlineReady, persisted, hasUsdaKey, actions }) {
   const { waterGoal, cutoffMinutes, lastBackupAt } = state.settings;
   const attempt = L.currentAttempt(state);
   const canChange = L.canChangeStart(state, today);
@@ -266,7 +266,8 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
             return select;
           })())),
       h('section', {}, h('h2', {}, 'Food'),
-        row('Daily targets', targetText(F.targetsFor(state, today)), button('Change', actions.changeTargets, '', { id: 'change-targets', 'aria-label': 'Change daily targets' }))),
+        row('Daily targets', targetText(F.targetsFor(state, today)), button('Change', actions.changeTargets, '', { id: 'change-targets', 'aria-label': 'Change daily targets' })),
+        row('USDA key', hasUsdaKey ? 'Using your own key' : 'Optional. Using the shared key, which allows only a few brand searches an hour.', button(hasUsdaKey ? 'Change' : 'Add', actions.changeUsdaKey, '', { id: 'change-usda-key', 'aria-label': `${hasUsdaKey ? 'Change' : 'Add'} USDA key` }))),
       h('section', {}, h('h2', {}, 'Colors'),
         h('div', { class: 'themes' }, Object.entries(THEMES).map(([id, name]) => h('button', { type: 'button', id: `theme-${id}`, 'aria-pressed': String(state.settings.theme === id), onclick: () => actions.setTheme(id) },
           h('i', { 'data-theme': id, 'aria-hidden': 'true' }), name)))),
@@ -277,7 +278,7 @@ export function settingsScreen({ state, today, now, offlineReady, persisted, act
       h('section', {}, h('h2', {}, 'About'),
         row('Works offline', offlineReady ? 'Ready' : 'Not ready yet. Open the app while online.'),
         row('Protected storage', persisted ? 'On' : 'Not granted by this phone. Back up weekly.'),
-        row('Food search', 'Basic foods: USDA FoodData Central, stored on this phone. Packaged foods: Open Food Facts (openfoodfacts.org, Open Database License). Only the words or barcodes you look up are sent there.'),
+        row('Food search', 'Basic foods: USDA FoodData Central, stored on this phone. Brands: USDA FoodData Central and Open Food Facts (openfoodfacts.org, Open Database License). Only the words or barcodes you look up are sent there.'),
         row('Version', APP_VERSION))),
   ];
 }

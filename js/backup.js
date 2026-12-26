@@ -1,7 +1,8 @@
 // Turning data into a backup file and back. Pure: no storage or screens.
 
 import { TASKS, CHALLENGE_DAYS, daysBetween, isDateKey, isValidCutoff, isValidWaterGoal, MAX_WATER_OZ } from './logic.js';
-import { NUTRIENTS, isValidAmount, isValidName, isValidServing, isValidServings } from './food.js';
+import { readBarcode } from './barcode.js';
+import { MAX_ALIASES, NUTRIENTS, SOURCES, isValidAmount, isValidName, isValidServing, isValidServings } from './food.js';
 import { isAiApp } from './ask-ai.js';
 import { isTheme } from './themes.js';
 
@@ -9,7 +10,7 @@ export const BACKUP_APP = '75-hard';
 
 // Must match the database version in db.js. When the data shape changes, raise both
 // and add an entry here that upgrades older backup data: { 2: (data) => newData }.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 const addFields = (list, fields) => (Array.isArray(list) ? list.map((item) => ({ ...item, ...fields })) : list);
 const upgrades = {
   // Phase 2 added food and daily targets.
@@ -24,8 +25,12 @@ const upgrades = {
     settings: { ...data.settings, theme: 'ember', targets: addFields(data.settings?.targets, { carbs: null, fat: null }) },
     entries: addFields(data.entries, { meal: null }),
   }),
+  // Phase 6 made saved foods a library, with a star for the ones in My foods.
+  // Ones already saved are starred, so they stay in My foods.
+  6: (data) => ({ ...data, foods: addFields(data.foods, { starred: true, source: 'manual', barcode: null, aliases: [] }) }),
 };
 
+// API keys are not in `state`, so they can never end up in a backup.
 export function createBackup(state, now) {
   const exportedAt = now.toISOString();
   const settings = { ...state.settings, lastBackupAt: exportedAt };
@@ -91,10 +96,14 @@ function readState({ settings, attempts, days, foods, entries }) {
     settings: { waterGoal, cutoffMinutes, createdAt, lastBackupAt, targets: readTargets(settings.targets), aiApp: settings.aiApp, theme: settings.theme },
     attempts: cleanAttempts,
     days: cleanDays,
-    foods: readFoods(foods, (f) => isTimestamp(f.lastUsedAt), ({ lastUsedAt }) => ({ lastUsedAt })),
+    foods: readFoods(foods, isLibraryFood, ({ lastUsedAt, starred, source, barcode, aliases }) => ({ lastUsedAt, starred, source, barcode, aliases: [...aliases] })),
     entries: readFoods(entries, (e) => isDateKey(e.date) && (e.meal === null || (Number.isInteger(e.meal) && e.meal > 0)), ({ date, meal }) => ({ date, meal })),
   };
 }
+
+const isLibraryFood = (f) => isTimestamp(f.lastUsedAt) && typeof f.starred === 'boolean' && SOURCES.includes(f.source)
+  && (f.barcode === null || (typeof f.barcode === 'string' && readBarcode(f.barcode) === f.barcode))
+  && Array.isArray(f.aliases) && f.aliases.length <= MAX_ALIASES && f.aliases.every(isValidName);
 
 function readTargets(targets) {
   if (!Array.isArray(targets)) damaged();

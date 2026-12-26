@@ -41,8 +41,18 @@ export const MIGRATIONS = {
       cursor.continue();
     };
   },
+  6: (db, tx) => {
+    db.createObjectStore('keys'); // API keys, by service name: see saveKey
+    tx.objectStore('foods').openCursor().onsuccess = ({ target: { result: cursor } }) => {
+      if (!cursor) return;
+      cursor.update({ serving: null, ...cursor.value, starred: true, source: 'manual', barcode: null, aliases: [] }); // `serving` as in step 5
+      cursor.continue();
+    };
+  },
 };
 
+// `keys` is left out on purpose: it is never part of `state`, so it can't reach a backup
+// and restoring one doesn't touch it.
 const STORES = ['settings', 'attempts', 'days', 'foods', 'entries'];
 
 export function openDb(name = DB_NAME, version = SCHEMA_VERSION, migrations = MIGRATIONS) {
@@ -99,5 +109,28 @@ export function saveState(db, state, previous = null) {
       tx.abort();
       reject(err);
     }
+  });
+}
+
+// ---------- API keys ----------
+
+export function loadKeys(db) {
+  return new Promise((resolve, reject) => {
+    const store = db.transaction('keys', 'readonly').objectStore('keys');
+    const names = store.getAllKeys();
+    const values = store.getAll();
+    values.onsuccess = () => resolve(Object.fromEntries(names.result.map((name, i) => [name, values.result[i]])));
+    names.onerror = values.onerror = () => reject(new Error('The keys couldn’t be read.'));
+  });
+}
+
+// Stores a key on this phone only, or removes it if `value` is null.
+export function saveKey(db, name, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('keys', 'readwrite', { durability: 'strict' });
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(new Error('The key couldn’t be saved.'));
+    if (value === null) tx.objectStore('keys').delete(name);
+    else tx.objectStore('keys').put(value, name);
   });
 }

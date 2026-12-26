@@ -1,5 +1,6 @@
 import { readBasics } from '../js/food-search.js';
-import { readMeal, splitMeal, nicknameTargets } from '../js/meal.js';
+import { dropLast, readMeal, splitMeal, nicknameTargets } from '../js/meal.js';
+import { keyOf } from '../js/match.js';
 import { test, equal } from './harness.js';
 
 const FILE = 'data/basic-foods.json';
@@ -34,20 +35,73 @@ test('meal: unclear amounts are marked to check', async () => {
   equal((await read('apple, cheeseburger')).map((i) => i.sure), [true, true]);
 });
 test('meal: says not found instead of picking something wrong', async () => {
-  for (const text of ['chipotle bowl', 'salad', 'sushi', 'turkey sandwich', 'peanut butter and jelly sandwich', 'chicken caesar salad', 'cereal', 'zzz']) {
+  for (const text of ['chipotle bowl', 'salad', 'sushi', 'peanut butter and jelly sandwich', 'chicken caesar salad', 'cereal', 'zzz']) {
     equal(brief(await read(text)), [[text, null]]);
   }
   equal(brief(await read('two tacos'))[0].slice(0, 2), ['Taco, beef, hard shell', 2]);
 });
 test('meal: a saved food wins, with your own numbers', async () => {
-  const saved = [{ id: 1, name: 'Protein shake', serving: '1 bottle', servings: 1, calories: 160, protein: 30, carbs: 4, fat: null, lastUsedAt: '' }];
-  const [mine] = await read('2 protein shakes', saved);
-  equal(mine, { typed: '2 protein shakes', name: 'protein shakes', sure: true, food: { name: 'Protein shake', serving: '1 bottle', servings: 2, calories: 160, protein: 30, carbs: 4, fat: null } });
+  const saved = [{ id: 1, name: 'Protein shake', serving: '1 bottle', servings: 1, calories: 160, protein: 30, carbs: 4, fat: null, lastUsedAt: '', starred: false, source: 'manual', barcode: null, aliases: [] }];
+  const [{ food, sure }] = await read('2 protein shakes', saved);
+  equal([food.name, food.serving, food.servings, food.calories, food.fat, sure], ['Protein shake', '1 bottle', 2, 160, null, true]);
 });
 test('meal: every nickname points at a real common food', async () => {
   const basics = await load();
-  const key = (t) => t.replace(/\s+/g, ' ');
-  const names = new Set(basics.filter((b) => b.common).map((b) => readMeal(b.food.name.replaceAll(',', ''), basics)[0]?.food?.name).filter(Boolean));
-  const lost = nicknameTargets.filter((t) => { const [r] = readMeal(key(t), basics); return !r?.food || !names.has(r.food.name); });
-  equal(lost, []);
+  const names = new Set(basics.filter((b) => b.common).map((b) => keyOf(b.food.name)));
+  equal(nicknameTargets.filter((t) => !names.has(t)), []);
+});
+
+const mine = (name, more = {}) => ({ id: 1, name, serving: null, servings: 1, calories: 100, protein: 10, carbs: 5, fat: 2, lastUsedAt: '', starred: false, source: 'manual', barcode: null, aliases: [], ...more });
+test('meal: a remembered food is found by what was typed last time, and scales', async () => {
+  const bar = mine('Quest Protein bar', { serving: '1 bar, 60 g', aliases: ['quest bar'], barcode: '0888849000654', source: 'usda' });
+  const [two, grams, loose] = await read('2 quest bars, 30 g quest bar, large quest bar', [bar]);
+  equal([two.food.servings, two.food.calories, two.sure, two.food.barcode], [2, 100, true, '0888849000654']);
+  equal([grams.food.serving, grams.food.calories, grams.food.name, grams.sure], ['30 g', 50, 'Quest Protein bar', true]);
+  equal(loose.sure, false);
+  const chicken = mine('Chicken', { serving: '6 oz, 170 g', aliases: ['grilled chicken'] });
+  equal((await read('grilled chicken, 2 grilled chicken, 3 oz grilled chicken', [chicken])).map((i) => [i.food.servings, i.food.calories, i.sure]), [[1, 100, true], [2, 100, false], [1, 50, true]]);
+});
+test('meal: typos and other spellings are found, and typos are marked to check', async () => {
+  const found = async (t) => { const [i] = await read(t); return [i.food?.name, i.sure, i.confident]; };
+  equal(await found('bannana'), ['Banana', false, false]);
+  equal(await found('brocolli'), ['Broccoli, cooked', false, false]);
+  equal(await found('chiken breast'), ['Chicken breast, cooked', false, false]);
+  equal((await found('greek yoghurt')).slice(0, 1), ['Greek yogurt, plain, nonfat']);
+  equal(await found('banana'), ['Banana', true, true], 'the right spelling is not marked');
+});
+test('meal: known failures stay fixed', async () => {
+  const [nuggets] = await read('8 chicken nuggets');
+  equal([nuggets.food.name, nuggets.food.servings, calories(nuggets) < 500], ['Chicken nuggets', 8, true]);
+  const [salad, sandwichSauce] = await read('caesar salad, caesar');
+  equal([salad.food, sandwichSauce.food], [null, null], 'never a dressing');
+  equal(brief(await read('jasmine rice 1 cup, ramen, turkey sandwich, protein shake')), [
+    ['White rice, cooked', 1, '1 cup, 158 g', false], ['Ramen noodles, dry', 1, '1 package without flavor packet, 81 g', false],
+    ['Turkey sub', 1, '6 inch sub, 184 g', false], ['SlimFast high protein shake', 1, '1 bottle, 295 g', false]]);
+  equal((await read('quest bar, cheerios, core power, celsius, sushi, jasmine rice')).map((i) => i.confident), Array(6).fill(false), 'these go on to the brand search');
+});
+
+const macros = async (text) => (await read(text)).map(({ food: f, atLeast }) => [f.name, f.servings, f.protein, f.carbs, f.fat, f.calories, atLeast]);
+test('macros: typed numbers become one food', async () => {
+  const shake = [['Protein shake', 1, 80, 0, 10, 410, false]];
+  equal(await macros('protein shake (80g protein, 10g fat, 0g carbs)'), shake);
+  for (const text of ['protein shake 80p 10f 0c', 'Protein shake, 10g fat 80g protein 0g carbs', '80P/0C/10F protein shake', 'protein shake (fat: 10, carbs: 0, protein: 80)', 'protein shake with 80g protein, 0g carbs and 10g fat', 'protein shake (80 g of protein, 10 grams fat, 0 carbohydrates']) equal(await macros(text), shake, text);
+  equal(await macros('2 protein shakes (80g protein, 10g fat, 0g carbs)'), [['Protein shake', 2, 80, 0, 10, 410, false]]);
+  equal(await macros('(250 cal, 30g protein)'), [['Quick add', 1, 30, null, null, 250, false]]);
+  equal(await macros('lunch bowl 250 cal'), [['Lunch bowl', 1, null, null, null, 250, false]], 'typed calories are used');
+});
+test('macros: missing ones stay unknown, and the calories are a minimum', async () => {
+  equal(await macros('shake 80g protein 10g fat'), [['Shake', 1, 80, null, 10, 410, true]]);
+  equal(await macros('shake 30g protein'), [['Shake', 1, 30, null, null, 120, true]]);
+  equal((await read('shake 30g protein'))[0].sure, false);
+});
+test('macros: one line can mix foods', async () => {
+  const items = await read('2 eggs, protein shake (30g protein, 3g fat, 5g carbs), banana');
+  equal(items.map((i) => [i.food.name, i.food.servings, calories(i)]), [['Egg, fried', 2, 180], ['Protein shake', 1, 167], ['Banana', 1, 105]]);
+});
+test('macros: foods are not mistaken for macros', async () => {
+  for (const text of ['30g protein powder', 'protein bar', 'fat free milk', '40g oats', '2 protein bars', '20g fat free yogurt, 30g protein bar', '30g protein', '100 cal pack of almonds', 'coke (12 oz)', '2 c rice']) equal(splitMeal(text).filter((p) => p.macros), [], text);
+  equal(brief(await read('30g protein powder, 40g oats')).map((f) => f.slice(0, 3)), [['Protein powder', 1, '30 g'], ['Oats, dry', 1, '40 g']]);
+});
+test('meal: the last food can be taken off the end', () => {
+  equal(['2 eggs, ban', 'eggs and toast', 'toast', 'mac and cheese, eggs', 'shake (30g protein, 2g fat), ban'].map(dropLast), ['2 eggs', 'eggs', '', 'mac and cheese', 'shake (30g protein, 2g fat)']);
 });

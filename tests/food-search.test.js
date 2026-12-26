@@ -1,4 +1,5 @@
 import * as S from '../js/food-search.js';
+import { mergeResults } from '../js/brands.js';
 import { test, equal, throws } from './harness.js';
 
 const basics = S.readBasics({ common: 4, foods: [
@@ -39,7 +40,7 @@ test('packaged foods: only the typed words are sent, made safe', () => {
 
 const hit = (more = {}, nutriments = {}) => ({ product_name: 'Protein Bar', brands: ['xx:Quest'], serving_size: '1 bar (60 g)', serving_quantity: 60, serving_quantity_unit: 'g',
   nutriments: { 'energy-kcal_100g': 316.67, proteins_100g: 35, carbohydrates_100g: 38.33, fat_100g: 13.33, ...nutriments }, ...more });
-const read = (...hits) => S.readPackaged({ hits });
+const read = (...hits) => mergeResults([S.readPackaged({ hits })]);
 
 test('packaged foods: a result becomes one serving', () => {
   const [bar] = read(hit());

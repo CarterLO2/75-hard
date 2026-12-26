@@ -3,6 +3,8 @@
 import * as L from './logic.js';
 import * as F from './food.js';
 import * as S from './food-search.js';
+import { problemText } from './brands.js';
+import { splitMeal, useFound as measured } from './meal.js';
 import { AI_APPS, question, readAnswer } from './ask-ai.js';
 import { scanBarcode } from './scanner.js';
 import { h, ask, header, button, longDate } from './dom.js';
@@ -20,6 +22,22 @@ const numbers = (item) => {
   }
   return parts.join(', ');
 };
+const match = (title, detail, onclick) => h('button', { type: 'button', class: 'match', onclick }, title, h('small', {}, detail));
+
+// One search result: a remembered food, a basic food or a brand.
+function resultButton({ mine, found, close }, choose) {
+  const near = close && 'Close spelling';
+  if (mine) return match(mine.name, [near, mine.starred ? '★ My foods' : 'Logged before', amountLabel(mine), numbers(mine)].filter(Boolean).join(' · '), choose);
+  const { label, amount } = S.servingChoices(found)[0];
+  const { calories, protein } = S.forAmount(found, amount);
+  const { per100, differs } = found;
+  const per = differs && `Same name, different numbers. Per 100 ${found.unit}: ${differs.map((n) => (per100[n] === null ? `${n} not listed` : n === 'calories' ? `${whole(per100[n])} cal` : `${show(per100[n])} g ${n}`)).join(', ')}`;
+  const button = match(S.fullName(found), [near, `${whole(calories)} cal`, protein !== null && `${show(protein)} g protein`, label].filter(Boolean).join(' · '), choose);
+  if (per) button.append(h('small', {}, per));
+  return button;
+}
+
+const starButton = (starred, label, onclick, props = {}) => h('button', { type: 'button', class: 'star', 'aria-pressed': String(starred), 'aria-label': label, onclick, ...props }, icon('star'));
 
 // Eaten so far against the target, for the top of the Food tab.
 function calorieMeter(total, target) {
@@ -75,12 +93,25 @@ function mealRow(foods, openMeals, actions) {
     button('Delete meal', () => actions.deleteMeal(id), 'danger', { id: `delete-meal-${id}` }));
 }
 
+// What matches the food being typed, from this phone only. Choosing one adds it by itself.
+function drawSuggestions(box, state, text, pick) {
+  const part = /(?:[,;&+\n]|\s(?:and|with|plus))\s*$/i.test(text) ? null : splitMeal(text).at(-1);
+  if (!part || part.macros || part.name.length < 2) return box.replaceChildren();
+  S.loadBasics().catch(() => []).then((basics) => {
+    if (!box.isConnected || box.dataset.for !== text) return;
+    box.replaceChildren(...S.searchLocal(state, basics, part.name, 4).map((result) => resultButton(result, () => pick(result, part))));
+  });
+}
+
 export function foodScreen({ state, today, date, mealText, openMeals, actions }) {
   const entries = F.entriesFor(state, date);
   const totals = F.dayTotals(entries);
   const targets = F.targetsFor(state, date);
   const unlisted = F.NUTRIENTS.filter((n) => totals[n].missing > 0).map((n) => `${n} (${totals[n].missing})`);
   const arrow = (id, label, mark, to, disabled) => h('button', { type: 'button', class: 'arrow', id, 'aria-label': label, disabled, onclick: () => actions.showFoodDay(to) }, mark);
+  const suggestions = h('div', { class: 'matches', id: 'meal-matches' });
+  const suggest = (text) => { suggestions.dataset.for = text; drawSuggestions(suggestions, state, text, (result, part) => actions.addSuggestion(date, result, part)); };
+  suggest(mealText);
   const way = (id, label, image, onclick) => h('button', { type: 'button', id, onclick }, icon(image), label);
 
   return [
@@ -97,7 +128,8 @@ export function foodScreen({ state, today, date, mealText, openMeals, actions })
     h('main', {},
       h('section', {},
         h('label', { class: 'field' }, 'What did you eat?',
-          h('textarea', { id: 'meal-text', rows: 2, maxlength: 500, autocomplete: 'off', placeholder: '2 eggs, toast with butter, a banana', value: mealText, oninput: (event) => actions.keepMealText(event.target.value) })),
+          h('textarea', { id: 'meal-text', rows: 2, maxlength: 500, autocomplete: 'off', placeholder: '2 eggs, protein shake (30g protein, 3g fat), banana', value: mealText, oninput: (event) => { actions.keepMealText(event.target.value); suggest(event.target.value); } })),
+        suggestions,
         button('Find foods', () => actions.findFoods(date), 'primary', { id: 'find-foods' }),
         h('div', { class: 'ways' },
           way('way-scan', 'Scan', 'scan', () => actions.addFood(date, { start: 'scan' })),
@@ -113,51 +145,104 @@ export function foodScreen({ state, today, date, mealText, openMeals, actions })
   ];
 }
 
-// Saved foods, most recent first. pick(what, id) is called with 'add' or 'change'.
-export function myFoodsList(state, pick) {
-  const foods = F.recentFoods(state);
-  if (!foods.length) return h('p', {}, 'Foods you log are saved here, so you can add them again with one tap.');
+// Starred foods, most recent first. pick(what, id) is called with 'add' or 'change'.
+export function myFoodsList(state, pick, star) {
+  const foods = F.myFoods(state);
+  if (!foods.length) return h('p', {}, 'Star a food to keep it here. Tap anything you’ve logged, then tap its star. Everything else you log still shows up when you type its name.');
   const list = h('ul', { class: 'foods' });
+  const removed = new Set(); // these stay in the list until it is closed, in case it was a slip
   const draw = (query) => {
-    const shown = query.trim() ? F.matchFoods(state, query, 30) : foods;
-    list.replaceChildren(...(shown.length ? shown.map((f) => h('li', {},
-      h('button', { type: 'button', class: 'food', 'aria-label': `${f.name}, change the amount or numbers`, onclick: () => pick('change', f.id) },
-        h('span', {}, f.name, h('small', {}, [amountLabel(f), numbers(f)].filter(Boolean).join(' · ')))),
-      h('button', { type: 'button', class: 'chip', 'aria-label': `Add ${f.name}`, onclick: () => pick('add', f.id) }, 'Add')))
-      : [h('li', {}, h('p', { class: 'hint' }, 'No saved food matches that.'))]));
+    const ids = query.trim() && new Set(F.matchFoods({ foods }, query, foods.length).map((f) => f.id));
+    const shown = ids ? foods.filter((f) => ids.has(f.id)) : foods;
+    list.replaceChildren(...(shown.length ? shown.map((f) => {
+      const toggle = starButton(!removed.has(f.id), `Keep ${f.name} in My foods`, async () => {
+        const starred = removed.has(f.id);
+        if (!await star(f.id, starred)) return;
+        if (starred) removed.delete(f.id); else removed.add(f.id);
+        toggle.setAttribute('aria-pressed', String(starred));
+      });
+      return h('li', {}, toggle,
+        h('button', { type: 'button', class: 'food', 'aria-label': `${f.name}, change the amount or numbers`, onclick: () => pick('change', f.id) },
+          h('span', {}, f.name, h('small', {}, [amountLabel(f), numbers(f)].filter(Boolean).join(' · ')))),
+        h('button', { type: 'button', class: 'chip', 'aria-label': `Add ${f.name}`, onclick: () => pick('add', f.id) }, 'Add'));
+    }) : [h('li', {}, h('p', { class: 'hint' }, 'No starred food matches that.'))]));
   };
   draw('');
-  return [foods.length > 6 && h('label', { class: 'field' }, 'Find a saved food', h('input', { type: 'text', id: 'my-foods-search', autocomplete: 'off', oninput: (event) => draw(event.target.value) })), list];
+  return [foods.length > 6 && h('label', { class: 'field' }, 'Find a food', h('input', { type: 'text', id: 'my-foods-search', autocomplete: 'off', oninput: (event) => draw(event.target.value) })), list];
 }
 
-// Shows what was found in a typed meal, to check before it is logged. edit(item)
-// resolves to a corrected food, 'remove', or null for no change.
-export function mealCheck(found, edit) {
-  let items = found;
+const AUTO_SEARCHES = 4; // for one meal, because Open Food Facts allows about 10 a minute
+const SHOWN_BRANDS = 3;
+
+// Shows what was found in a typed meal, to check before it is logged.
+// edit(item, start) resolves to { food } corrected, 'remove', or null for no change.
+// searchBrands(text) resolves to { results, problems }.
+//
+// An item goes through these steps until it has a food: this phone (already done by
+// readMeal), then brands. Phase 7 adds the next step, an AI estimate, after `brands`.
+export function mealCheck(found, { edit, searchBrands }) {
+  let items = found.map((item, key) => ({ ...item, key, brands: null }));
   const list = h('ul', { class: 'foods' });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
-  const draw = () => {
-    list.replaceChildren(...items.map((item) => h('li', {},
-      h('button', { type: 'button', class: 'food', onclick: () => change(item) },
-        item.food ? h('span', {}, item.food.name, h('small', {}, amountLabel(item.food) || '1 serving'), !item.sure && h('small', { class: 'check-this' }, 'Check this one'))
-          : h('span', { class: 'not-found' }, item.typed, h('small', {}, 'Not found. Tap to search or enter it.')),
-        h('b', {}, item.food ? `${whole(F.amountOf(item.food, 'calories'))} cal ›` : '›')))));
-    const foods = items.filter((i) => i.food).map((i) => i.food);
-    const sums = F.dayTotals(foods);
-    total.textContent = foods.length ? `Total: ${numbers({ ...Object.fromEntries(F.NUTRIENTS.map((n) => [n, sums[n].total])), servings: 1 })}` : '';
+  const update = (key, changes) => { items = items.map((i) => (i.key === key ? { ...i, ...changes } : i)); draw(); };
+
+  const lookUp = async (item) => {
+    update(item.key, { brands: 'searching' });
+    const brands = await searchBrands(item.name);
+    if (items.find((i) => i.key === item.key)?.brands === 'searching') update(item.key, { brands });
   };
-  const change = async (item) => {
-    const result = await edit(item);
+  const choose = (item, result) => {
+    const used = measured(item.part, result);
+    // They picked the product, so only an amount that couldn't be worked out needs a check.
+    update(item.key, { ...used, sure: used.sure || !(item.part.unit || item.part.size), atLeast: false, brands: null });
+    clearError();
+  };
+
+  const note = (item) => {
+    if (item.atLeast) return `Check this one. At least this many calories: ${F.NUTRIENTS.filter((n) => item.food[n] === null).join(' and ')} not given`;
+    if (item.food) return !item.sure && 'Check this one';
+    if (item.brands === 'searching') return 'Searching brands…';
+    if (item.brands?.results.length) return 'Choose a match below, or tap here to search or enter it.';
+    return 'Not found. Tap to search or enter it.';
+  };
+  const brandRows = (item) => {
+    const { brands } = item;
+    if (brands === 'searching') return item.food && h('p', { class: 'hint' }, 'Searching brands…');
+    if (!brands) return !item.confident && button('Search brands', () => lookUp(item));
+    return [
+      brands.results.slice(0, SHOWN_BRANDS).map((result) => resultButton({ found: result }, () => choose(item, result))),
+      brands.results.length > SHOWN_BRANDS && button('More results', () => change(item, 'search')),
+      brands.problems.length > 0 && h('p', { class: 'hint' }, problemText(brands.problems)),
+    ];
+  };
+  function draw() {
+    list.replaceChildren(...items.map((item) => {
+      const extra = [brandRows(item)].flat(2).filter(Boolean);
+      return h('li', { class: 'checking' },
+        h('button', { type: 'button', class: 'food', onclick: () => change(item) },
+          item.food ? h('span', {}, item.food.name, h('small', {}, amountLabel(item.food) || '1 serving'), note(item) && h('small', { class: 'check-this' }, note(item)))
+            : h('span', { class: 'not-found' }, item.typed, h('small', {}, note(item))),
+          h('b', {}, item.food ? `${item.atLeast ? 'at least ' : ''}${whole(F.amountOf(item.food, 'calories'))} cal ›` : '›')),
+        extra.length > 0 && h('div', { class: 'matches' }, item.food && item.brands?.results?.length > 0 && h('p', { class: 'hint' }, 'Or did you mean a brand?'), extra));
+    }));
+    const foods = items.filter((i) => i.food);
+    const sums = F.dayTotals(foods.map((i) => i.food));
+    total.textContent = foods.length ? `Total: ${foods.some((i) => i.atLeast) ? 'at least ' : ''}${numbers({ ...Object.fromEntries(F.NUTRIENTS.map((n) => [n, sums[n].total])), servings: 1 })}` : '';
+  }
+  const clearError = () => { list.closest('form').querySelector('.error').textContent = ''; };
+  const change = async (item, start) => {
+    const result = await edit(item, start);
     if (!result) return;
-    const at = items.indexOf(item);
-    items = result === 'remove' ? items.filter((i) => i !== item) : items.map((i) => (i === item ? { ...item, food: result, sure: true } : i));
-    draw();
-    list.closest('form').querySelector('.error').textContent = '';
-    list.querySelectorAll('button')[Math.min(at, items.length - 1)]?.focus();
+    const at = items.findIndex((i) => i.key === item.key);
+    if (result === 'remove') { items = items.filter((i) => i.key !== item.key); draw(); }
+    else update(item.key, { ...result, sure: true, confident: true, atLeast: false, brands: null });
+    clearError();
+    list.querySelectorAll('.food')[Math.min(at, items.length - 1)]?.focus();
   };
   draw();
   return {
     body: [h('p', { class: 'hint' }, 'Tap a food to change it.'), list, total],
+    begin: () => { items.filter((i) => !i.confident && i.name).slice(0, AUTO_SEARCHES).forEach(lookUp); },
     read: () => {
       if (!items.length) throw new Error('Nothing left to add.');
       const missing = items.find((i) => !i.food);
@@ -193,7 +278,9 @@ export function foodSummary(state, date) {
 //
 // start: 'scan' or 'photo' opens that first, and 'search' looks up the name right away.
 // lookedUp: the item's numbers came from a lookup, so they go if the name changes.
-export function foodForm({ state, item, editing, chooseAi, start, canSave = true, ...options }) {
+// pick: { found, usual }, a search result to start from, and the serving worked out for it.
+// brands: { search(text), lookUp(code) }, the online databases.
+export function foodForm({ state, item, editing, chooseAi, start, brands, pick, canStar = true, ...options }) {
   const text = (value) => (value === null || value === undefined ? '' : String(value));
   const number = (id, label) => h('label', { class: 'field' }, label,
     h('input', { type: 'text', inputmode: 'decimal', id: `form-${id}`, autocomplete: 'off', value: text(item?.[id]) }));
@@ -209,13 +296,20 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
   const fields = Object.fromEntries(F.NUTRIENTS.map((n) => [n, number(n, FIELDS[n])]));
   const servingsField = h('input', { type: 'text', inputmode: 'decimal', id: 'form-servings', 'aria-label': 'Servings', autocomplete: 'off', value: text(item?.servings ?? 1) });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
-  const save = h('input', { type: 'checkbox', id: 'form-save' });
-  save.checked = !editing;
+  // Where the numbers came from, and what they were, to notice when they are changed by hand.
+  let origin = { source: item?.source, barcode: item?.barcode ?? null };
+  let alias = null; // the words that led to the food that was chosen
+  let starred = item?.starred ?? (item ? F.findSaved(state, item)?.starred : false) ?? false;
+  const star = h('button', { type: 'button', class: 'star wide', id: 'form-star', onclick: () => setStarred(!starred) }, icon('star'), 'Keep in My foods');
+  const setStarred = (value) => { starred = value; star.setAttribute('aria-pressed', String(value)); };
+  setStarred(starred);
   // The number boxes stay out of the way until there is something to type or change.
   const details = h('details', { open: !item || item.calories === undefined }, h('summary', {}, 'Calories and macros'),
     h('div', { class: 'stack' }, h('div', { class: 'pair' }, F.NUTRIENTS.map((n) => fields[n])), perServing));
 
   const input = (n) => fields[n].querySelector('input');
+  const written = () => F.NUTRIENTS.map((n) => input(n).value.trim()).join('|');
+  let filled = item ? written() : '';
   const readNumbers = () => ({
     ...Object.fromEntries(F.NUTRIENTS.map((n) => [n, F.parseNumber(input(n).value, FIELDS[n])])),
     servings: F.parseNumber(servingsField.value, 'Servings'),
@@ -238,6 +332,7 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
   };
   const fill = (values, label) => {
     for (const n of F.NUTRIENTS) input(n).value = text(values[n]);
+    filled = written();
     setServing(label);
     updateTotal();
   };
@@ -246,6 +341,8 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
   // A saved food brings its own numbers and usual amount.
   const clearNumbers = () => {
     lookedUp = false;
+    origin = { source: undefined, barcode: null };
+    alias = null;
     amount.replaceChildren();
     fill({ calories: null, protein: null, carbs: null, fat: null }, null);
     details.open = true;
@@ -255,17 +352,21 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
     amount.replaceChildren();
     lookedUp = false;
     name.value = chosen = food.name;
+    origin = { source: food.source, barcode: food.barcode ?? null };
+    if (food.starred !== undefined) setStarred(food.starred);
     servingsField.value = text(food.servings);
     fill(food, food.serving);
     details.open = false;
   };
   // A searched food lets you choose the serving, and the numbers follow it.
-  const useFound = (food) => {
+  const useFound = (food, usual) => {
     clearMatches();
     lookedUp = true;
     name.value = chosen = S.fullName(food);
-    servingsField.value = '1';
-    const choices = S.servingChoices(food);
+    origin = { source: food.source, barcode: food.barcode ?? null };
+    setStarred(F.findSaved(state, { name: chosen, barcode: food.barcode })?.starred ?? false);
+    servingsField.value = text(usual?.servings ?? 1);
+    const choices = [...(usual ? [usual] : []), ...S.servingChoices(food).filter((c) => c.label !== usual?.label)];
     const typed = h('input', { type: 'text', inputmode: 'decimal', id: 'form-amount', autocomplete: 'off', value: '100' });
     const typedField = h('label', { class: 'field', hidden: true }, food.unit === 'ml' ? 'Milliliters' : 'Grams', typed);
     const update = () => {
@@ -280,24 +381,19 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
     const select = h('select', { id: 'form-serving', onchange: update }, choices.map((c, i) => h('option', { value: i }, c.label)),
       h('option', { value: 'other' }, food.unit === 'ml' ? 'Enter milliliters' : 'Enter grams'));
     typed.addEventListener('input', update);
-    amount.replaceChildren(h('label', { class: 'field' }, 'Serving size', select), typedField, h('p', { class: 'hint' }, food.source === S.USDA
+    amount.replaceChildren(h('label', { class: 'field' }, 'Serving size', select), typedField, h('p', { class: 'hint' }, food.source !== S.PACKAGED
       ? 'Numbers from the USDA. Change any that don’t match yours.'
       : 'Numbers from Open Food Facts, which volunteers fill in. Check them against the label.'));
     update();
     details.open = food.per100.calories === null;
   };
 
-  const match = (title, detail, onclick) => h('button', { type: 'button', class: 'match', onclick }, title, h('small', {}, detail));
-  const found = (food) => {
-    const { label, amount: size } = S.servingChoices(food)[0];
-    const { calories, protein } = S.forAmount(food, size);
-    return match(S.fullName(food), [`${whole(calories)} cal`, protein !== null && `${show(protein)} g protein`, label].filter(Boolean).join(' · '), () => useFound(food));
-  };
-  const saved = () => {
-    const typed = name.value.trim().toLowerCase();
-    return F.matchFoods(state, name.value).filter((f) => f.name.toLowerCase() !== typed || input('calories').value === '')
-      .map((f) => match(f.name, `My foods · ${numbers(f)}`, () => useSaved(f)));
-  };
+  // `query` is what was typed, when it was a whole search and not half a word.
+  const result = (query) => (found) => resultButton(found, () => {
+    if (found.mine) useSaved(found.mine); else useFound(found.found);
+    alias = query ?? null;
+  });
+  const local = async (query, limit) => S.searchLocal(state, await S.loadBasics().catch(() => []), query, limit);
   const group = (title, ...items) => [h('h3', {}, title), ...items];
   const note = (message) => h('p', { class: 'hint' }, message);
 
@@ -313,31 +409,27 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
       setServing(null);
       chosen = '';
     }
-    const mine = saved();
-    matches.replaceChildren(...mine);
-    const basics = await S.loadBasics().catch(() => []);
-    if (turn === searches) matches.replaceChildren(...mine, ...S.searchBasics(basics, name.value, 3).map(found));
+    const query = name.value;
+    const results = (await local(query, 4)).filter((r) => !(r.mine && r.mine.name.toLowerCase() === query.trim().toLowerCase() && input('calories').value !== ''));
+    if (turn === searches) matches.replaceChildren(...results.map(result()));
   };
-  // The Search button: more basic foods, plus packaged foods from the internet.
+  // The Search button: more from this phone, plus the brand databases.
   const search = async () => {
     const query = name.value;
     if (!query.trim()) return name.focus();
     const turn = ++searches;
     name.blur(); // puts the keyboard away so the results can be seen
     searchButton.disabled = true;
-    const packaged = S.searchPackaged(query).then((list) => (list.length ? list.map(found) : [note('No packaged foods found. Try the brand name, or enter it yourself below.')]),
-      () => [note(navigator.onLine === false
-        ? 'You’re offline, so packaged foods can’t be searched. You can still enter it yourself below.'
-        : 'Packaged food search isn’t answering right now. Try again, or enter it yourself below.')]);
-    const basics = S.searchBasics(await S.loadBasics().catch(() => []), query, 4).map(found);
+    const online = brands.search(query);
+    const onPhone = await local(query, 6);
     if (turn !== searches) return;
-    const mine = saved();
-    const local = [...(mine.length ? group('My foods', mine) : []), ...(basics.length ? group('Basic foods', basics) : [])].flat();
     const status = h('div', { class: 'matches', role: 'status' }, note('Searching…'));
-    matches.replaceChildren(...local, h('h3', {}, 'Packaged foods'), status);
-    const list = await packaged;
+    matches.replaceChildren(...(onPhone.length ? group('On this phone', ...onPhone.map(result(query))) : []), h('h3', {}, 'Brands'), status);
+    const { results, problems } = await online;
     if (turn !== searches) return;
-    status.replaceChildren(...list);
+    status.replaceChildren(...results.map((found) => result(query)({ found })),
+      ...(!results.length && !problems.length ? [note('No brands found. Try the brand name, or enter it yourself below.')] : []),
+      ...(problems.length ? [note(problemText(problems))] : []));
     searchButton.disabled = false;
   };
   // The camera button: finds the exact product from its barcode.
@@ -346,6 +438,8 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
     if (!code) return false;
     clearMatches();
     const turn = searches;
+    const mine = state.foods.find((f) => f.barcode === code);
+    if (mine) { useSaved(mine); return true; }
     // Never leave the last product's numbers under a new barcode.
     if (lookedUp) {
       name.value = chosen = '';
@@ -355,22 +449,22 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
     matches.replaceChildren(note('Looking up the barcode…'));
     let message;
     try {
-      const food = await S.lookUpBarcode(code);
+      const food = await brands.lookUp(code);
       if (turn !== searches) return true;
       if (food) { useFound(food); return true; }
-      message = `No product is listed for barcode ${code}. Enter the numbers from its label below, and it will be in My foods next time.`;
+      message = `No product is listed for barcode ${code}. Enter the numbers from its label below, and scanning it will find them next time.`;
     } catch {
       message = navigator.onLine === false
         ? 'You’re offline, so the barcode can’t be looked up. Enter the numbers from the label below, or scan again later.'
         : 'Barcode lookup isn’t answering right now. Scan again, or enter the numbers from the label below.';
     }
-    if (turn === searches) { matches.replaceChildren(note(message)); details.open = true; }
+    if (turn === searches) { origin = { source: undefined, barcode: code }; matches.replaceChildren(note(message)); details.open = true; }
     return true;
   };
   const estimate = async () => {
     const answer = await askAi(state.settings.aiApp, chooseAi);
     if (!answer) return false;
-    useSaved(answer);
+    useSaved({ ...answer, source: 'ai' });
     lookedUp = true;
     amount.replaceChildren(note('Estimated from a photo. Portion size, oil and sauces are the likeliest to be off, so change anything that looks wrong.'));
     return true;
@@ -381,6 +475,7 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
   setServing(serving);
   updateTotal();
   S.loadBasics().catch(() => {}); // ready before the first letter is typed
+  if (pick) useFound(pick.found, pick.usual);
 
   return {
     body: [
@@ -392,13 +487,15 @@ export function foodForm({ state, item, editing, chooseAi, start, canSave = true
         h('button', { type: 'button', class: 'chip', 'aria-label': 'Half a serving less', onclick: step(-0.5) }, '−'), servingsField,
         h('button', { type: 'button', class: 'chip', 'aria-label': 'Half a serving more', onclick: step(0.5) }, '+')),
       total,
-      canSave && h('label', { class: 'tick' }, save, editing ? 'Also save these numbers to My foods' : 'Save to My foods'),
+      canStar && star,
     ],
     read: () => {
       try {
-        const input = { name: name.value, serving, ...readNumbers() };
+        const input = { name: name.value, serving, ...readNumbers(), barcode: origin.barcode, source: written() === filled ? origin.source : 'manual' };
         if (input.calories === null) details.open = true; // so the missing number can be seen
-        return { input, save: canSave && save.checked };
+        if (alias) input.alias = alias;
+        if (canStar) input.starred = starred;
+        return input;
       } catch (err) { details.open = true; throw err; }
     },
     // Pass this to ask() as onOpen. Leaving the camera or AI steps empty-handed closes the form too.

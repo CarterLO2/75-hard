@@ -1,13 +1,14 @@
 // Starts the app and connects the screens, the rules and the storage.
 
 import * as L from './logic.js';
-import { openDb, loadState, saveState } from './db.js';
+import { openDb, loadKeys, loadState, saveKey, saveState } from './db.js';
 import { createBackup, parseBackup } from './backup.js';
 import { h, ask, toast, longDate, shortDate, timeLabel } from './dom.js';
 import * as screens from './screens.js';
 import * as F from './food.js';
 import { loadBasics } from './food-search.js';
-import { readMeal } from './meal.js';
+import { dropLast, readMeal, useFound, useMine } from './meal.js';
+import { isUsdaKey, lookUpBarcode, searchBrands, testUsdaKey } from './brands.js';
 import { foodScreen, foodForm, mealCheck, myFoodsList, targetsForm } from './food-screens.js';
 
 const root = document.getElementById('app');
@@ -20,6 +21,7 @@ const now = () => new Date(Date.now() + clockShift);
 
 let db;
 let state;
+let keys = {}; // API keys. Never put these in `state`, which is what backups hold.
 let tab = 'today';
 let month = null; // the month History shows, or null for the current one
 let editingLastDay = false;
@@ -46,7 +48,7 @@ function render() {
   const today = todayKey();
   if (today !== shownDay) { editingLastDay = false; month = null; foodDate = null; }
   shownDay = today;
-  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, mealText, openMeals };
+  const view = { state, today, now: now(), month: month ?? today.slice(0, 7), offlineReady, persisted, actions, date: foodDate ?? today, mealText, openMeals, hasUsdaKey: Boolean(keys.usda) };
   document.documentElement.dataset.theme = state.settings.theme;
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--field').trim();
   const attempt = L.currentAttempt(state);
@@ -129,6 +131,8 @@ async function askOunces(title, label, value = '') {
 
 const chooseAi = (aiApp) => change((s) => ({ ...s, settings: { ...s.settings, aiApp } }));
 
+const brands = { search: (text) => searchBrands(text, keys.usda), lookUp: (code) => lookUpBarcode(code, keys.usda) };
+
 const actions = {
   showTab(id) { tab = id; month = null; foodDate = null; editingLastDay = false; render(); goTop(); },
   showMonth(value) { month = value; render(); },
@@ -147,19 +151,22 @@ const actions = {
     document.activeElement?.blur(); // puts the keyboard away
     const text = mealText;
     let found;
-    try { found = readMeal(text, await loadBasics(), F.recentFoods(state)); } catch {
+    try { found = readMeal(text, await loadBasics(), F.recentFoods(state).sort((a, b) => b.starred - a.starred)); } catch {
       return toast('The food list couldn’t be opened. Try again, or tap Manual.');
     }
     if (!found.length) return toast('Type a food, such as “2 eggs and toast”.');
-    const check = mealCheck(found, async (item) => {
-      const form = foodForm({ state, chooseAi, canSave: false, lookedUp: true, item: item.food ?? { name: item.name }, start: item.food ? undefined : 'search' });
-      return ask({ title: item.food ? 'Change food' : 'Find food', body: form.body, onOpen: form.begin, actions: [
+    const edit = async (item, start = item.food ? undefined : 'search') => {
+      const form = foodForm({ state, chooseAi, brands, canStar: false, lookedUp: true, start,
+        item: start || !item.food ? { name: item.name } : item.food, pick: !start && item.found ? item : undefined });
+      const result = await ask({ title: item.food ? 'Change food' : 'Find food', body: form.body, onOpen: form.begin, actions: [
         { label: 'Done', kind: 'primary', value: () => {
-          const { input } = form.read();
-          return F.entriesFor(F.addEntry(state, date, input, { today: todayKey(), now: now() }), date).at(-1); // checked and tidied
+          const input = form.read();
+          return { ...input, ...F.checkFood(input) };
         } }, cancel, { label: 'Remove from meal', kind: 'danger', value: 'remove' }] });
-    });
-    const foods = await ask({ title: 'Check your meal', body: check.body, onOpen: () => {}, actions: [{ label: 'Add', kind: 'primary', value: check.read }, { label: 'Back' }] });
+      return result && result !== 'remove' ? { food: { ...result, alias: item.name }, found: null } : result;
+    };
+    const check = mealCheck(found, { edit, searchBrands: brands.search });
+    const foods = await ask({ title: 'Check your meal', body: check.body, onOpen: check.begin, actions: [{ label: 'Add', kind: 'primary', value: check.read }, { label: 'Back' }] });
     if (!foods) return;
     if (await change((s, today) => F.addMeal(s, date, foods, { today, now: now() }))) {
       if (mealText === text) { mealText = ''; render(); }
@@ -168,26 +175,38 @@ const actions = {
   },
   async showMyFoods(date) {
     let finish;
-    const picked = await ask({ title: 'My foods', body: myFoodsList(state, (what, id) => finish({ what, id })), onOpen: (f) => { finish = f; }, actions: [{ label: 'Close' }] });
+    const picked = await ask({ title: 'My foods', body: myFoodsList(state, (what, id) => finish({ what, id }), (id, starred) => change((s) => F.setStar(s, id, starred))), onOpen: (f) => { finish = f; }, actions: [{ label: 'Close' }] });
     if (picked?.what === 'change') return actions.addFood(date, { foodId: picked.id });
     if (!picked) return;
     const { name } = state.foods.find((f) => f.id === picked.id);
     if (await change((s, today) => F.addSavedFood(s, date, picked.id, { today, now: now() }))) toast(`Added ${name}.`);
   },
-  async addFood(date, { foodId = null, start } = {}) {
-    const item = state.foods.find((f) => f.id === foodId);
-    const form = foodForm({ state, item, chooseAi, start });
+  // Adds one food. foodId opens a remembered one. item and pick start from a suggestion.
+  async addFood(date, { foodId = null, start, item = null, pick } = {}) {
+    const mine = state.foods.find((f) => f.id === foodId);
+    const form = foodForm({ state, item: item ?? mine, chooseAi, start, brands, pick, lookedUp: Boolean(pick) });
     const result = await ask({ title: date === todayKey() ? 'Add food' : `Add food to ${longDate(date)}`, body: form.body, onOpen: form.begin, actions: [
       { label: 'Add', kind: 'primary', value: () => {
-        const { input, save } = form.read();
-        F.addEntry(state, date, input, { today: todayKey(), now: now(), save }); // check it while the form is still open
-        return { input, save };
-      } }, cancel, ...(item ? [{ label: 'Remove from My foods', kind: 'danger', value: 'remove' }] : [])] });
-    if (result === 'remove') {
-      if (await change((s) => F.deleteFood(s, foodId))) toast(`Removed ${item.name}. Days you ate it are unchanged.`);
-    } else if (result) {
-      change((s, today) => F.addEntry(s, date, result.input, { today, now: now(), save: result.save }));
+        const input = form.read();
+        F.addEntry(state, date, input, { today: todayKey(), now: now() }); // check it while the form is still open
+        return input;
+      } }, cancel, ...(mine ? [{ label: 'Forget this food', kind: 'danger', value: 'forget' }] : [])] });
+    if (result === 'forget') {
+      if (await change((s) => F.deleteFood(s, foodId))) toast(`Forgot ${mine.name}. Days you ate it are unchanged.`, { label: 'Undo', run: () => change((s) => ({ ...s, foods: [...s.foods, mine] })) });
+      return false;
     }
+    return result ? change((s, today) => F.addEntry(s, date, result, { today, now: now() })) : false;
+  },
+  // Adds what was tapped under the box, and takes just that food out of the text.
+  async addSuggestion(date, { mine, found }, part) {
+    document.activeElement?.blur();
+    const text = mealText;
+    const used = mine ? useMine(part, mine) : useFound(part, found);
+    const { alias, ...food } = used.food; // half a word shouldn't be remembered as a name for it
+    const added = await actions.addFood(date, mine ? { foodId: mine.id, item: { ...food, starred: mine.starred } } : { item: food, pick: used });
+    if (!added) return;
+    if (mealText === text) { mealText = dropLast(text); render(); }
+    toast(`Added ${food.name}.`);
   },
   async deleteMeal(meal) {
     const foods = state.entries.filter((e) => e.meal === meal);
@@ -197,18 +216,47 @@ const actions = {
   },
   async editEntry(id) {
     const entry = state.entries.find((e) => e.id === id);
-    const form = foodForm({ state, item: entry, editing: true, chooseAi });
+    const form = foodForm({ state, item: entry, editing: true, chooseAi, brands });
     const result = await ask({ title: 'Edit food', body: form.body, actions: [
       { label: 'Save', kind: 'primary', value: () => {
-        const { input, save } = form.read();
-        F.updateEntry(state, id, input, { now: now(), save });
-        return { input, save };
+        const input = form.read();
+        F.updateEntry(state, id, input, { now: now() });
+        return input;
       } }, cancel, { label: 'Delete', kind: 'danger', value: 'delete' }] });
     if (result === 'delete') {
       if (await change((s) => F.deleteEntries(s, [id]))) {
         toast(`Deleted ${entry.name}.`, { label: 'Undo', run: () => change((s) => F.restoreEntries(s, [entry])) });
       }
-    } else if (result) change((s) => F.updateEntry(s, id, result.input, { now: now(), save: result.save }));
+    } else if (result) change((s) => F.updateEntry(s, id, result, { now: now() }));
+  },
+  // The key is checked with the USDA before it is stored on this phone.
+  async changeUsdaKey() {
+    const input = h('input', { type: 'password', id: 'usda-key', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const key = await ask({
+      title: 'USDA key',
+      body: [h('p', {}, 'Brand searches use a shared USDA key that allows only a few searches an hour. A free key of your own raises that to 1,000.'),
+        h('a', { class: 'button', href: 'https://fdc.nal.usda.gov/api-key-signup', target: '_blank', rel: 'noopener noreferrer' }, 'Get a free key'),
+        h('label', { class: 'field' }, 'Your key', input),
+        h('p', { class: 'hint' }, 'It stays on this phone and is never put in a backup.')],
+      onOpen: () => {},
+      actions: [{ label: 'Save', kind: 'primary', value: () => {
+        const value = input.value.trim();
+        if (!isUsdaKey(value)) throw new Error('That doesn’t look like a key. Copy the whole key from the USDA’s email.');
+        return value;
+      } }, cancel, ...(keys.usda ? [{ label: 'Remove key', kind: 'danger', value: 'remove' }] : [])] });
+    if (!key) return;
+    if (key !== 'remove') {
+      toast('Checking the key…');
+      try { await testUsdaKey(key); } catch (err) {
+        return toast(err.message === 'key' ? 'The USDA didn’t accept that key, so it wasn’t saved.' : 'The key couldn’t be checked right now, so it wasn’t saved. Try again when you’re online.');
+      }
+    }
+    try {
+      await saveKey(db, 'usda', key === 'remove' ? null : key);
+      keys = await loadKeys(db);
+    } catch (err) { return toast(err.message); }
+    render();
+    toast(key === 'remove' ? 'Key removed.' : 'Key saved.');
   },
   async changeTargets() {
     const form = targetsForm(F.targetsFor(state, todayKey()));
@@ -361,6 +409,7 @@ async function start() {
   try {
     db = await openDb();
     state = await loadState(db);
+    keys = await loadKeys(db);
   } catch (err) {
     return show(screens.errorScreen(String(err?.message ?? err)));
   }

@@ -26,3 +26,14 @@ export function readBarcode(text) {
   if (code.length === 12) return isValid(code) ? `0${code}` : null;
   return code.length === 13 && isValid(code) ? code : null;
 }
+
+// Databases store the same number with different amounts of leading zeros. Gives one form for all.
+export function tidyBarcode(text) {
+  const digits = String(text ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  return digits.length < 5 ? null : readBarcode(digits.padStart(digits.length > 8 ? 13 : 8, '0'));
+}
+// Every form a database might have it under.
+export const barcodeForms = (code) => {
+  const digits = code.replace(/^0+/, '');
+  return [...new Set([code, digits, ...[12, 13, 14].map((n) => digits.padStart(n, '0'))])];
+};

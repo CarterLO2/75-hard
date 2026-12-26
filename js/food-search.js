@@ -1,32 +1,29 @@
-// Finding foods: the built-in USDA list (works offline) and Open Food Facts (online).
+// The built-in USDA list (works offline) and reading Open Food Facts answers.
+// js/brands.js does the online searching.
 //
 // Every result has the same shape, with nutrition per 100 g (or 100 ml):
 // { name, brand, source, unit, per100: { calories, protein, carbs, fat }, servings: [{ label, amount }] }
-// null nutrition means "not known" and is never treated as 0.
+// Ones from the brand databases also have `barcode` (or null) and `updated` (a time in ms). null nutrition means "not known" and is never treated as 0.
 
-import { NUTRIENTS, MAX_NAME, MAX_SERVING } from './food.js';
+import { NUTRIENTS, MAX_NAME, MAX_SERVING, matchFoods } from './food.js';
+import { fixSpelling, isOtherCondiment, starts, stem, stemsIn, wordsIn } from './match.js';
+import { tidyBarcode } from './barcode.js';
 
-export const USDA = 'USDA';
-export const PACKAGED = 'Open Food Facts';
+export const USDA = 'usda';
+export const PACKAGED = 'off';
 export const MAX_AMOUNT = 5000;
 
-const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
-const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+export const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+export const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
 // ---------- Basic foods ----------
-
-const SKIP = new Set(['and', 'with', 'of', 'the', 'a', 'in']);
-const wordsIn = (text) => text.toLowerCase().split(/[^\p{L}\p{N}%]+/u).filter((w) => w && !SKIP.has(w));
-export const singular = (word) => {
-  if (word.length < 4 || !word.endsWith('s') || word.endsWith('ss')) return word;
-  return word.endsWith('ies') ? `${word.slice(0, -3)}y` : word.endsWith('oes') ? word.slice(0, -2) : word.slice(0, -1);
-};
 
 // Prepares data/basic-foods.json for searching. See tools/make-basic-foods.py.
 export function readBasics({ common, foods }) {
   return foods.map(([name, calories, protein, carbs, fat, servings], i) => ({
     common: i < common,
     words: wordsIn(name),
+    stems: stemsIn(name),
     food: {
       name: cut(name, MAX_NAME), brand: '', source: USDA, unit: 'g', per100: { calories, protein, carbs, fat },
       servings: servings.map(([label, grams]) => ({ label: cut(`${label}, ${grams < 10 ? grams : Math.round(grams)} g`, MAX_SERVING), amount: grams })),
@@ -34,20 +31,57 @@ export function readBasics({ common, foods }) {
   }));
 }
 
+// Every word in the list, for fixing typos: true for words from common foods.
+const vocabularies = new WeakMap();
+export function vocabulary(basics) {
+  if (!vocabularies.has(basics)) {
+    const known = new Map();
+    for (const { common, stems } of basics) for (const w of stems) known.set(w, common || known.get(w) === true);
+    vocabularies.set(basics, known);
+  }
+  return vocabularies.get(basics);
+}
+
+const DISHES = ['salad', 'sandwich', 'soup', 'bowl', 'wrap', 'burger', 'taco', 'pizza'];
+
 // Every typed word must start a word in the name, in any order. Common foods come
 // first, then names that begin with what was typed, then shorter names.
 export function searchBasics(basics, text, limit) {
   const typed = wordsIn(text);
   if (!typed.length || typed.join('').length < 2) return [];
-  const starts = (word, t) => word.startsWith(t) || singular(word).startsWith(singular(t));
+  const typedStems = typed.map(stem);
+  const dish = typedStems.some((t) => DISHES.includes(t));
   const found = [];
-  basics.forEach(({ common, words, food }, order) => {
+  basics.forEach(({ common, words, stems, food }, order) => {
     if (!typed.every((t) => words.some((w) => starts(w, t)))) return;
-    const exact = typed.filter((t) => words.some((w) => singular(w) === singular(t))).length;
+    if (dish && isOtherCondiment(food.name, typedStems)) return;
+    const exact = typedStems.filter((t) => stems.includes(t)).length;
     const score = (common ? 0 : 1000) - exact * 100 + (typed.some((t) => starts(words[0], t)) ? 0 : 50) + (common ? 0 : food.name.length);
     found.push({ score, order, food });
   });
   return found.sort((a, b) => a.score - b.score || a.order - b.order).slice(0, limit).map((f) => f.food);
+}
+
+// The typed words with their spelling fixed, or null if that isn't needed or possible.
+export function respell(text, basics, saved = []) {
+  const known = new Map(vocabulary(basics));
+  for (const f of saved) for (const w of stemsIn([f.name, ...f.aliases].join(' '))) known.set(w, true);
+  return fixSpelling(stemsIn(text), known, true)?.join(' ') ?? null;
+}
+
+// Everything on this phone that matches, best first: starred foods, other remembered foods,
+// then basic foods. Each is { mine } or { found }. Only if nothing matches is the spelling
+// fixed, and then each also has `close: true`.
+export function searchLocal(state, basics, text, limit) {
+  const find = (words) => {
+    const mine = matchFoods(state, words, limit);
+    const names = new Set(mine.map((f) => f.name.toLowerCase()));
+    return [...mine.map((food) => ({ mine: food })), ...searchBasics(basics, words, limit).filter((f) => !names.has(f.name.toLowerCase())).map((food) => ({ found: food }))].slice(0, limit);
+  };
+  const results = find(text);
+  if (results.length) return results;
+  const fixed = respell(text, basics, state.foods);
+  return fixed ? find(fixed).map((r) => ({ ...r, close: true })) : [];
 }
 
 let basics = null;
@@ -62,7 +96,7 @@ export function loadBasics() {
 // ---------- Packaged foods ----------
 
 const SERVER = 'https://search.openfoodfacts.org/search';
-const FIELDS = 'product_name,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
+const FIELDS = 'code,last_modified_t,product_name,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
 
 // Only the words typed are sent. Symbols are dropped because the server reads some as commands.
 export function packagedUrl(text) {
@@ -74,7 +108,7 @@ export function packagedUrl(text) {
 
 // Turns one Open Food Facts product into a result. Volunteers type these in, so
 // impossible values are dropped.
-function readProduct(product) {
+export function readProduct(product) {
   const name = tidy(product.product_name);
   const value = (key, max) => {
     const n = product.nutriments?.[`${key}_100g`];
@@ -93,23 +127,13 @@ function readProduct(product) {
     servings.push({ amount, label: cut(plain ? measured : /\d ?(g|ml)\b/i.test(size) ? size : `${size}, ${measured}`, MAX_SERVING) });
   }
   const repeats = name.toLowerCase().includes(brand.toLowerCase().split(' ')[0]);
-  return { name: cut(name, MAX_NAME), brand: repeats ? '' : brand, source: PACKAGED, unit, per100, servings };
+  return { name: cut(name, MAX_NAME), brand: repeats ? '' : brand, source: PACKAGED, unit, per100, servings, barcode: tidyBarcode(product.code), updated: (Number(product.last_modified_t) || 0) * 1000 };
 }
 
-// Search results: only ones with calories, repeats merged, and ones with a serving first.
-export function readPackaged(data, limit = 12) {
+// Every product in a search answer that has a name. Some may be missing their numbers.
+export function readPackaged(data) {
   if (!Array.isArray(data?.hits)) throw new Error('unexpected answer');
-  const seen = new Set();
-  const results = [];
-  for (const hit of data.hits) {
-    const food = readProduct(hit);
-    if (!food.name || food.per100.calories === null) continue;
-    const key = [fullName(food).toLowerCase(), Math.round(food.per100.calories / 5), Math.round(food.servings[0]?.amount ?? 0)].join('|');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    results.push(food);
-  }
-  return results.sort((a, b) => b.servings.length - a.servings.length).slice(0, limit);
+  return data.hits.map(readProduct).filter((food) => food.name);
 }
 
 // A barcode lookup: one food, or null if it isn't listed. Calories may be unknown.
@@ -120,24 +144,7 @@ export function readScanned(data) {
   return food.name ? food : null;
 }
 
-async function getJson(url, accept = (r) => r.ok) {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 12000);
-  try {
-    const response = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!accept(response)) throw new Error(`status ${response.status}`);
-    return await response.json();
-  } finally { clearTimeout(timer); }
-}
-
-export async function searchPackaged(text) {
-  const url = packagedUrl(text);
-  return url ? readPackaged(await getJson(url)) : [];
-}
-
-// Only the barcode number is sent. The server answers 404 for a product it doesn't have.
-export const lookUpBarcode = async (code) =>
-  readScanned(await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`, (r) => r.ok || r.status === 404));
+export const packagedBarcodeUrl = (code) => `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`;
 
 // ---------- Amounts ----------
 
