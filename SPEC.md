@@ -7,15 +7,42 @@ phone with their own private data.
 ## Ground rules
 
 - Plain HTML, CSS and JavaScript (ES modules). No framework and no build step.
-- No accounts, backend, analytics or syncing between users.
+- No accounts, backend, analytics or syncing between users. Each phone is separate.
 - All personal data stays on the phone, in IndexedDB. Never commit personal data.
 - Hosted as static files on GitHub Pages from a public repo. The site lives under
   a subpath (`/75-hard/`), so use relative paths everywhere, including the manifest
   and service worker.
-- Must work offline once installed. Only food search and barcode lookup go
-  online, and they send only the words or the barcode number.
+- Must work offline once installed. Only these may go online:
+  - Brand search and barcode lookup (Open Food Facts and USDA FoodData Central). They
+    send only the words or the barcode number, plus the USDA key.
+  - From Phase 7, AI estimates, which send typed food text to the chosen provider with the
+    user's own key. From Phase 8 they can also send a meal photo the user chose to send.
+  - Progress photos and logged history are never sent anywhere.
+  If any of these fail, keep what was typed and offer manual entry.
 - Build one phase at a time. Stop at the end of each phase so it can be tested on
   a real iPhone before starting the next.
+
+## Rules for every phase
+
+- Never lose data. Never edit a shipped migration. For stored-data changes, raise
+  `SCHEMA_VERSION` in `js/backup.js`, add the next migration in `js/db.js`, add the matching
+  backup upgrade, and update `readState` so new fields are validated and survive an
+  export/import round trip. Test upgrading from every earlier version, 5 included.
+- `index.html` has a strict Content-Security-Policy. Add only the exact hosts and sources a
+  phase needs, or requests will be silently blocked.
+- API keys are secrets. Keep them in their own IndexedDB store, outside `state`, so they can
+  never reach `createBackup`. Restoring a backup leaves this phone's keys alone. Never log
+  them, put them in a URL if a header works, or commit them.
+- Unknown nutrition is null, never 0. Nothing is logged without the user confirming it.
+- Tap targets at least 44px, light and dark mode, all six themes, iPhone safe areas.
+- Existing style: plain ES modules, no framework, no build step, small pure functions with
+  tests.
+- Finishing a phase: add tests, run `tests/run.sh`, raise the version in both `sw.js` and
+  `js/version.js`, add new files to `FILES` in `sw.js`, mark the phase built here, update
+  README.md, and commit. Do NOT push until the user says so: pushing to main releases it.
+  Then give a short iPhone test checklist.
+- If this spec conflicts with the code, or an API behaves differently than described, tell
+  the user instead of guessing.
 
 ## Phase 1: Checklist (usable app)
 
@@ -112,21 +139,145 @@ a force-quit, and an export can be imported into a fresh install.
 - Each workout is checked off as Indoor or Outdoor. One must be outdoors.
 - Six color choices in Settings, each with light and dark. Ember is the default.
 
-## Undecided: AI photo reading inside the app
+## Phase 6: One search that finds things
 
-- It would cost money for each photo and need a small private server to hold the key.
+Goal: the "What did you eat?" box handles nearly everything, with no second search needed.
 
-## Phase 6: Progress photos (not started)
+### A. Food library and My foods
 
-- Store progress photos in the app (resized, kept on the phone, included in export).
+- The `foods` store is a hidden library of everything logged. "My foods" shows only the
+  foods the user starred.
+- Each food also has: `starred` (boolean), `source` (`manual`, `usda`, `off` or `ai`),
+  `barcode` (or null), and `aliases` (normalized phrases the user typed that led to it).
+- Existing foods migrate as `starred: true`, so nothing seems to disappear. New foods start
+  as `starred: false`. There is an easy star/unstar button.
+- All confirmed foods save to the library automatically. Library foods show up in normal
+  search results, offline. If the user corrects a food's numbers, their version replaces the
+  old one. Past entries don't change.
 
-## Later, only if wanted after real use
+### B. Search order
 
-- Weekly summary and charts
+1. Starred foods, then the rest of the library (names and aliases)
+2. Built-in basic foods
+3. Brand databases
+4. AI estimate (Phase 7; Phase 6 leaves a clean place for it)
+
+- Steps 1 and 2 show results while typing.
+- Brand search runs only when the user taps Find foods or Search, never while typing. Open
+  Food Facts allows about 10 searches a minute and blocks search-as-you-type. Results are
+  cached for the session.
+- When a typed food has no confident local match, Find foods checks the brand databases
+  automatically and shows candidates on the check screen.
+
+### C. Typo tolerance
+
+- Small, dependency-free fuzzy matching (edit distance, stricter for short words) plus
+  spelling variants such as yoghurt/yogurt. Exact and prefix matches always rank first. A
+  fuzzy match is marked "Check this one".
+
+### D. Typed macros, with no AI
+
+- "protein shake (80g protein, 10g fat, 0g carbs)" is one entry: 80 P, 0 C, 10 F, 410 cal.
+- Calories = 4 x protein + 4 x carbs + 9 x fat. Typed calories win.
+- A missing macro stays null. Calories come from the ones given, and the check screen marks
+  them as a minimum.
+- Also accepted: "80p 10f 0c", "80g protein 10g fat", "(250 cal, 30g protein)", in any
+  order, with or without parentheses.
+- Numbers are per item: "2 protein shakes (80g protein, 10g fat, 0g carbs)" is 2 servings,
+  820 cal in total.
+- Macros are read BEFORE splitting on commas, "and" or "with". One line can mix foods:
+  "2 eggs, protein shake (30g protein, 3g fat, 5g carbs), banana".
+- Foods are not mistaken for macros: "30g protein powder", "protein bar", "fat free milk"
+  and "40g oats" are foods.
+
+### E. Brand databases, merged
+
+- Open Food Facts, plus USDA FoodData Central search
+  (`https://api.nal.usda.gov/fdc/v1/foods/search`, dataType Branded). `DEMO_KEY` by default,
+  with an optional free key in Settings for higher limits.
+- Both are asked at once. If one fails, the other's results still show.
+- Duplicates merge in this order:
+  1. Same barcode, after normalizing with `js/barcode.js` and leading zeros: one product.
+     Keep the newest complete record and fill its missing values from the other.
+  2. No barcode match: merge only if normalized brand, normalized name AND macros per 100 g
+     all match, allowing for label rounding. Compare per 100 g, not per serving.
+  3. Same name but different macros: keep both and show what differs.
+  Never merge on macros alone.
+- Barcode scans check the library first, then Open Food Facts, then USDA.
+
+### F. Known failures, each now a test
+
+- "bannana", "brocolli", "greek yoghurt" and "chiken breast" find the food.
+- "8 chicken nuggets" is not 8 chicken tenders marked sure. It uses a real nugget, or is
+  marked to check.
+- "caesar salad" is not caesar dressing. A dish never matches a dressing, sauce or seasoning.
+- "jasmine rice 1 cup", "ramen", "sushi", "turkey sandwich" and "protein shake" find sensible
+  matches where the USDA data has them. Numbers are never invented.
+- "quest bar", "cheerios", "core power" and "celsius" reach the brand search from the main box.
+
+## Phase 7: AI estimates (not started)
+
+- New module `js/ai.js` with one interface and two providers: Gemini (default) and Claude.
+  Settings gets a provider choice, a key field for each, a Test key button and a Remove key
+  button.
+- Gemini: POST `https://generativelanguage.googleapis.com/v1beta/models/MODEL:generateContent`
+  with the `x-goog-api-key` header and structured JSON output. Use `gemini-3.5-flash-lite`
+  for text and `gemini-3.8-flash` for photos.
+- Claude: POST `https://api.anthropic.com/v1/messages` with `x-api-key`, `anthropic-version`
+  and `anthropic-dangerous-direct-browser-access: true`. Use `claude-haiku-5-5`.
+- Keep model names in one constant. Check them and the request formats against current
+  official docs before coding.
+- Call AI only for foods the library, basics and brand databases couldn't match confidently,
+  sent together in one request. Also offer "Estimate with AI" on any item. Never call it
+  while the user is typing.
+- Ask for a JSON list of foods: name, amount, servings, calories, protein, carbs, fat,
+  confidence and a short assumption such as "assumes 2 tbsp dressing". Allow null. Treat the
+  reply as untrusted: validate with the limits in `js/food.js`, render as text only, and flag
+  calories far from 4P + 4C + 9F.
+- Show results on the existing check screen, labeled "AI estimate" with the assumption. When
+  confirmed, save to the library with what was typed as an alias, so the same meal never
+  needs AI again.
+- Give a clear message for: no key, bad key, daily limit reached, offline, timeout and
+  unreadable reply. Never retry in a loop. When the limit is hit, everything else keeps
+  working.
+- By the Gemini key field, say that Google may use free-tier text and photos to improve its
+  products.
+- Keep the copy-and-paste AI flow as a fallback when there's no key.
+
+## Phase 8: One live camera (not started)
+
+- Replace Scan and Photo with one Camera button that opens a live view inside the app. Build
+  on `js/scanner.js`.
+- It looks for barcodes continuously, as it does now. When it finds one, look it up.
+- A large shutter button captures the plate. Freeze the frame, offer Retake or Use photo plus
+  an optional note ("cooked in butter"), then send it to the AI provider and show the check
+  screen.
+- Shrink photos to about 1024px on the long side as JPEG before sending. Send one frame per
+  tap, never video. Don't store meal photos.
+- Also offer "Choose a photo" and "Type the barcode number".
+- With no AI key, barcodes still work and the shutter explains how to add a key.
+- Stop the camera when the view closes or the app goes to the background.
+
+## Phase 9: Faster logging (not started)
+
+- On the Food tab, show recent foods as one-tap add buttons, with Undo in the toast.
+- Add "Copy yesterday": list yesterday's foods and meals, all ticked, let the user untick
+  some, then add them to the day being viewed. Keep meal grouping and never change yesterday.
+
+## Phase 10: Progress photos (not started)
+
+- From the "Progress photo taken" task, open a camera with the last photo as a faint overlay,
+  an opacity slider, front/back switch and a timer. Saving checks off the task. Checking it
+  off without a photo must still work.
+- Add a simple gallery by day with side-by-side compare, and a delete option.
+- Resize photos and store them as Blobs in their own store, loaded only when needed. Don't
+  put them in `state`: `saveState` clears and rewrites whole stores.
+- Photos never leave the phone except in a backup. Never send them to AI. Let the user choose
+  whether an export includes photos, show the size, and include them in restore.
 
 ## Not building
 
-Accounts, syncing, a partner view, Apple Health, push notifications, App Store release.
+Workout timer, weekly averages or charts, accounts, syncing, a server, a partner view, Apple Health, push notifications, App Store release.
 
 ## Tests
 
